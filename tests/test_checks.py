@@ -78,6 +78,20 @@ class CheckDocsTests(unittest.TestCase):
             self.assertTrue(any("NOPE.md" in e for e in errors))
             self.assertTrue(any("just ghost" in e for e in errors))
 
+    def test_cli_docs_validation(self) -> None:
+        spec = check_docs.load_cli_spec(REPO_ROOT)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        bad_text = (
+            "Run `t3os-anywhere nope` and `t3os-anywhere plan --ghost-flag`.\n"
+            "- `--network-profile` (default: `invalid`)\n"
+        )
+        errors = check_docs.check_cli_docs(bad_text, spec)
+        self.assertTrue(any("unknown subcommand" in e for e in errors))
+        self.assertTrue(any("unknown flag '--ghost-flag'" in e for e in errors))
+        self.assertTrue(any("does not match live CLI default" in e for e in errors))
+        self.assertTrue(any("does not document CLI subcommand" in e for e in errors))
+
 
 if __name__ == "__main__":
     unittest.main()

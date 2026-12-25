@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "t3os-anywhere"
+version = "0.1.0"
+description = "Install t3os on a remote machine over SSH"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.scripts]
+t3os-anywhere = "t3os_anywhere.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+t3os_anywhere = ["assets/scripts/*"]
+"t3os_anywhere.assets" = ["scripts/*"]
+
+[tool.ruff]
+target-version = "py312"
