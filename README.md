@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif#gh-dark-mode-only"><img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif#gh-dark-mode-only" alt="Steel pin matrix springing into luminous pink t3" width="160"></a><a href="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-light.gif#gh-light-mode-only"><img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-light.gif#gh-light-mode-only" alt="Steel pin matrix springing into luminous pink t3" width="160"></a>
+  <a href="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.webp#gh-dark-mode-only"><img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.webp#gh-dark-mode-only" alt="Steel pin matrix springing into luminous pink t3" width="160"></a><a href="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-light.webp#gh-light-mode-only"><img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-light.webp#gh-light-mode-only" alt="Steel pin matrix springing into luminous pink t3" width="160"></a>
 </p>
 
 <p align="center">
