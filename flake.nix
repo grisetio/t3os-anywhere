@@ -7,7 +7,7 @@
     runtimePackagesFor = pkgs:
       [
         pkgs.curl
-        pkgs.openssh
+        pkgs.openssh_gssapi
       ]
       ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
         pkgs.bash
@@ -67,7 +67,7 @@
         pkgs.actionlint
         pkgs.alejandra
         pkgs.just
-        pkgs.openssh
+        pkgs.openssh_gssapi
         pkgs.python3
         pkgs.ruff
         pkgs.shellcheck
