@@ -420,10 +420,10 @@ CLOUD
   if [[ $network == vps ]]; then
     old="  as_user 't3 up --lan --yes'"
     if [[ $(grep -Fxc "$old" "$first") == 1 ]]; then
-      sed -i "s/^$old\$/  as_user 't3 up --no-lan --yes'/" "$first"
+      sed -i "s/^$old\$/  as_user 't3 service install'/" "$first"
     fi
     if grep -Fq "$old" "$first"; then fail 'unexpected upstream t3 up line'; fi
-    [[ $(grep -Fxc "  as_user 't3 up --no-lan --yes'" "$first") == 1 ]] || fail 'upstream t3 up line changed'
+    [[ $(grep -Fxc "  as_user 't3 service install'" "$first") == 1 ]] || fail 'upstream t3 up line changed'
     sed -i '15c\- The VPS firewall blocks unsolicited public and private network access except for allowed ports. T3 listens locally. Ask before adding public_tcp or public_udp ports in /etc/t3os/firewall.nft and reloading t3os-firewall.' "$target/etc/t3os/AGENTS.md"
   fi
 }

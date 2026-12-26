@@ -160,7 +160,7 @@ KERNELS: dict[str, KernelSpec] = {
 FIRSTBOOT_NO_LAN_PATCH = FilePatch(
     path=FIRSTBOOT_PATH,
     old_line="  as_user 't3 up --lan --yes'",
-    new_line="  as_user 't3 up --no-lan --yes'",
+    new_line="  as_user 't3 service install'",
 )
 AGENTS_VPS_PATCH = FilePatch(
     path=AGENTS_PATH,
