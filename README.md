@@ -1,6 +1,27 @@
-# t3os-anywhere
+<p align="center">
+  <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif" alt="Steel pin matrix springing into luminous pink t3" width="160">
+</p>
 
-Remote SSH installer for [t3os](https://github.com/pingdotgg/t3os), inspired by [nixos-anywhere](https://github.com/nix-community/nixos-anywhere).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-wordmark-light.svg">
+    <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-wordmark-dark.svg" alt="t3os-anywhere" width="340">
+  </picture>
+</p>
+
+<p align="center">
+  Remote SSH installer for <a href="https://github.com/pingdotgg/t3os">t3os</a>, inspired by <a href="https://github.com/nix-community/nixos-anywhere">nixos-anywhere</a>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/grisetio/t3os-anywhere/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/grisetio/t3os-anywhere/ci.yml?branch=main&style=flat-square&label=CI&labelColor=090909&color=238636" alt="CI status"></a>
+  <a href="src/t3os_anywhere/upstream.py"><img src="https://img.shields.io/badge/t3os-v0.0.4-762671?style=flat-square&labelColor=090909" alt="Pinned t3os release v0.0.4"></a>
+  <a href="flake.nix"><img src="https://img.shields.io/badge/systems-linux%20%C2%B7%20darwin-30363d?style=flat-square&labelColor=090909" alt="Supported systems: Linux and macOS"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=090909" alt="MIT license"></a>
+</p>
+
+---
 
 `t3os-anywhere` provisions dedicated Ubuntu 26.04 agent machines over SSH without USB sticks, monitors, or interactive boot menus. It keeps agents in direct ownership of a writable Ubuntu 26.04 machine with passwordless `sudo`, Bash, standard FHS, `apt-get`, and per-session X11/VNC screens (`t3os-space` and `desktop_mcp.py`), with zero container, hypervisor, immutable-root, or credential-broker layers between the agent and the machine.
 
