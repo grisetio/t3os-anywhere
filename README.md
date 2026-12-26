@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif">
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-light.gif">
-    <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif" alt="Steel pin matrix springing into luminous pink t3" width="160">
+    <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-light.gif" alt="Steel pin matrix springing into luminous pink t3" width="160">
   </picture>
 </p>
 
@@ -10,7 +10,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-wordmark-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-wordmark-light.svg">
-    <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-wordmark-dark.svg" alt="t3os-anywhere" width="340">
+    <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-wordmark-light.svg" alt="t3os-anywhere" width="340">
   </picture>
 </p>
 
@@ -30,25 +30,33 @@
 
 ## Quick start
 
+`t3os-anywhere` is a zero-dependency Python 3.12+ CLI. Run it directly with [uv](https://docs.astral.sh/uv/) (or install via `pipx` / `pip`, no Nix required):
+
 Inspect a target host without modifying it:
 
 ```sh
-nix run github:grisetio/t3os-anywhere -- plan root@host --json
+uvx --from git+https://github.com/grisetio/t3os-anywhere t3os-anywhere plan root@host --json
 ```
 
 Install `t3os` over SSH onto a Linux VPS or mini-PC:
 
 ```sh
-nix run github:grisetio/t3os-anywhere -- apply root@host --ssh-keys-file ~/.ssh/id_ed25519.pub
+uvx --from git+https://github.com/grisetio/t3os-anywhere t3os-anywhere apply root@host --ssh-keys-file ~/.ssh/id_ed25519.pub
 ```
 
 Verify an installed host after reboot:
 
 ```sh
-nix run github:grisetio/t3os-anywhere -- verify t3os@host --json
+uvx --from git+https://github.com/grisetio/t3os-anywhere t3os-anywhere verify t3os@host --json
 ```
 
-To pin a tagged release instead of `main`, append the tag (for example `github:grisetio/t3os-anywhere/v0.1.0`). Without flakes, build the package directly from a checkout with `nix-build default.nix`.
+Or run via Nix:
+
+```sh
+nix run github:grisetio/t3os-anywhere -- plan root@host --json
+```
+
+To pin a tagged release instead of `main`, append `@v0.1.0` for `uvx` (`git+https://github.com/grisetio/t3os-anywhere@v0.1.0`) or `/v0.1.0` for Nix (`github:grisetio/t3os-anywhere/v0.1.0`). Without flakes, build from a checkout with `nix-build default.nix`.
 
 `t3os-anywhere` installs pinned upstream [t3os](https://github.com/pingdotgg/t3os) (`v0.0.6`, commit `808d723`) onto a writable Ubuntu 26.04 machine over SSH without USB sticks, monitors, or interactive boot menus. Agents keep passwordless `sudo`, Bash, `apt-get`, and per-session X11/VNC screens (`t3os-space` and `desktop_mcp.py`) directly on the host.
 
