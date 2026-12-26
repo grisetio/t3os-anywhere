@@ -1,0 +1,124 @@
+name: Update t3os
+
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: t3os release to pin (default is the latest)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Pin the release and open a pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      HAS_APP: ${{ secrets.BUMP_APP_ID != '' && secrets.BUMP_APP_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check for a new release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          plan=$(python3 -I -B scripts/bump_upstream.py --check --json ${VERSION:+"$VERSION"})
+          jq . <<<"$plan"
+          target=$(jq --raw-output .target <<<"$plan")
+          current=$(jq --raw-output .current <<<"$plan")
+          update=$(jq --raw-output .update <<<"$plan")
+          pull_request=$(gh pr list --base main --head update/t3os --state open --json number,commits,files,isCrossRepository | jq 'map(select(.isCrossRepository == false)) | .[0] // empty')
+          if [ "$update" = "true" ] && [ -n "$pull_request" ] && jq --exit-status '(.commits | length) != 1 or ([.files[].path] - ["README.md", "src/t3os_anywhere/assets/releases.json"]) != []' <<<"$pull_request" >/dev/null; then
+            echo "::notice title=Pull request left alone::#$(jq .number <<<"$pull_request") has extra commits or files"
+            update=false
+          fi
+          {
+            echo "target=$target"
+            echo "current=$current"
+            echo "update=$update"
+            echo "overdue=$(jq --raw-output .overdue <<<"$plan")"
+          } >>"$GITHUB_OUTPUT"
+      - name: Verify and pin the release
+        id: pin
+        if: steps.check.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.check.outputs.target }}
+        run: python3 -I -B scripts/bump_upstream.py "$TARGET"
+      - name: Mint a pull request token
+        id: app-token
+        if: steps.pin.outcome == 'success' && env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          app-id: ${{ secrets.BUMP_APP_ID }}
+          private-key: ${{ secrets.BUMP_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or update the pull request
+        id: pull-request
+        if: steps.pin.outcome == 'success'
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          add-paths: |
+            src/t3os_anywhere/assets/releases.json
+            README.md
+          base: main
+          branch: update/t3os
+          delete-branch: true
+          commit-message: "chore: update t3os to v${{ steps.check.outputs.target }}"
+          title: "chore: update t3os to v${{ steps.check.outputs.target }}"
+          body: |
+            Pins [t3os v${{ steps.check.outputs.target }}](https://github.com/pingdotgg/t3os/releases/tag/v${{ steps.check.outputs.target }}) instead of v${{ steps.check.outputs.current }} ([full diff](https://github.com/pingdotgg/t3os/compare/v${{ steps.check.outputs.current }}...v${{ steps.check.outputs.target }})).
+
+            The updater checked every digest, the tagged commit, and that the installer's file steps accept this release. Run `just upstream-diff` on this branch to see which files that the installer builds on have changed.
+      - name: Explain a refused pull request
+        if: failure() && steps.pull-request.outcome == 'failure' && env.HAS_APP != 'true'
+        run: |
+          echo "::error title=No pull request::Set BUMP_APP_ID and BUMP_APP_PRIVATE_KEY, or allow GitHub Actions to create pull requests in Settings > Actions > General"
+      - name: Enable auto-merge
+        if: env.HAS_APP == 'true' && steps.pull-request.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number }}
+        run: |
+          set -euo pipefail
+          auto_merge=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$auto_merge" != "true" ]; then
+            gh pr merge --auto --squash "$PR_NUMBER"
+          fi
+      - name: Start CI, which a pull request from github.token does not trigger
+        if: env.HAS_APP != 'true' && (steps.pull-request.outputs.pull-request-operation == 'created' || steps.pull-request.outputs.pull-request-operation == 'updated')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --ref update/t3os
+      - name: Fail if main is more than 24 hours behind t3os
+        if: ${{ !cancelled() && steps.check.outputs.overdue == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.check.outputs.target }}
+        run: |
+          set -euo pipefail
+          pull_request=$(gh pr list --base main --head update/t3os --state open --json url --jq '.[0].url // empty')
+          echo "::error title=t3os update is overdue::main is more than 24 hours behind t3os v$TARGET. ${pull_request:+Get $pull_request merged.}${pull_request:-No update pull request is open, so check why this run did not open one.}"
+          exit 1

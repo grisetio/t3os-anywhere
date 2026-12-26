@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from t3os_anywhere.models import (
     IFNAME_RE,
@@ -126,6 +126,9 @@ class FilePatch:
         lines[lines.index(self.old_line)] = self.new_line
         return "\n".join(lines)
 
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
 
 @dataclass(frozen=True)
 class KernelSpec:
@@ -162,6 +165,11 @@ FIRSTBOOT_NO_LAN_PATCH = FilePatch(
     old_line="  as_user 't3 up --lan --yes'",
     new_line="  as_user 't3 service install'",
 )
+FIRSTBOOT_LTS_PATCH = FilePatch(
+    path=FIRSTBOOT_PATH,
+    old_line='  "${apt[@]}" install "$kernel_package"',
+    new_line=f'  "${{apt[@]}}" install {KERNELS["lts"].package}',
+)
 AGENTS_VPS_PATCH = FilePatch(
     path=AGENTS_PATH,
     old_line=(
@@ -184,10 +192,14 @@ def kernel_spec(profile: str) -> KernelSpec:
         raise ProfileError(f"unknown kernel profile {profile!r}") from None
 
 
-def file_patches(network_profile: NetworkProfile) -> tuple[FilePatch, ...]:
-    if network_profile == "vps":
-        return (FIRSTBOOT_NO_LAN_PATCH, AGENTS_VPS_PATCH)
-    return ()
+def file_patches(
+    network_profile: NetworkProfile, kernel_profile: KernelProfile
+) -> tuple[FilePatch, ...]:
+    network = (
+        (FIRSTBOOT_NO_LAN_PATCH, AGENTS_VPS_PATCH) if network_profile == "vps" else ()
+    )
+    kernel = (FIRSTBOOT_LTS_PATCH,) if kernel_profile == "lts" else ()
+    return network + kernel
 
 
 def masked_units(network_profile: NetworkProfile) -> tuple[str, ...]:

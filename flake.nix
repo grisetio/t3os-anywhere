@@ -1,92 +1,59 @@
 {
+  description = "Install t3os on a remote machine over SSH";
+
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = {nixpkgs, ...}: let
+  outputs = {
+    self,
+    nixpkgs,
+  }: let
     systems = ["aarch64-darwin" "x86_64-linux" "aarch64-linux"];
     forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-    runtimePackagesFor = pkgs:
-      [
-        pkgs.curl
-        pkgs.openssh_gssapi
-      ]
-      ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-        pkgs.bash
-        pkgs.btrfs-progs
-        pkgs.busybox
-        pkgs.coreutils
-        pkgs.cpio
-        pkgs.diffutils
-        pkgs.dosfstools
-        pkgs.dropbear
-        pkgs.e2fsprogs
-        pkgs.findutils
-        pkgs.glibc.bin
-        pkgs.gnutar
-        pkgs.gptfdisk
-        pkgs.jq
-        pkgs.kexec-tools
-        pkgs.lvm2
-        pkgs.mtools
-        pkgs.passt
-        pkgs.qemu_kvm
-        pkgs.rsync
-        pkgs.squashfsTools
-        pkgs.util-linux
-        pkgs.xfsprogs
-        pkgs.zstd
-      ];
   in {
-    packages = forAllSystems (pkgs: {
-      default = pkgs.python3Packages.buildPythonApplication {
-        pname = "t3os-anywhere";
-        version = "0.1.0";
-        pyproject = true;
-        src = ./.;
-        build-system = [pkgs.python3Packages.setuptools];
-        makeWrapperArgs =
-          [
-            "--prefix"
-            "PATH"
-            ":"
-            (pkgs.lib.makeBinPath (runtimePackagesFor pkgs))
-            "--set-default"
-            "SSL_CERT_FILE"
-            "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-          ]
-          ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-            "--set-default"
-            "T3OS_OVMF_DIR"
-            "${pkgs.OVMF.fd}/FV"
-          ];
-        doCheck = false;
-      };
+    packages = forAllSystems (pkgs: let
+      inherit (import ./default.nix {inherit pkgs;}) t3os-anywhere;
+    in {
+      inherit t3os-anywhere;
+      default = t3os-anywhere;
     });
 
     devShells = forAllSystems (pkgs: let
-      basePackages = [
-        pkgs.actionlint
-        pkgs.alejandra
-        pkgs.just
-        pkgs.openssh_gssapi
-        pkgs.python3
-        pkgs.ruff
-        pkgs.shellcheck
-        pkgs.shfmt
-      ];
+      inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) t3os-anywhere;
+      basePackages =
+        [
+          pkgs.actionlint
+          pkgs.alejandra
+          pkgs.cpio
+          pkgs.deadnix
+          pkgs.git
+          pkgs.jq
+          pkgs.just
+          pkgs.openssh_gssapi
+          pkgs.python3
+          pkgs.rsync
+          pkgs.ruff
+          pkgs.shellcheck
+          pkgs.shfmt
+        ]
+        ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+          pkgs.util-linux
+        ];
       vmPackages =
-        (runtimePackagesFor pkgs)
+        t3os-anywhere.runtimePackages
         ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
           pkgs.OVMF
         ];
     in {
       default = pkgs.mkShell {
         packages = basePackages;
-        PYTHONPATH = "src";
+        PYTHONPATH = "src:scripts";
       };
       vm = pkgs.mkShell {
         packages = basePackages ++ vmPackages;
-        PYTHONPATH = "src";
+        PYTHONPATH = "src:scripts";
       };
     });
+
+    checks = forAllSystems (pkgs: import ./nix/checks.nix {inherit self pkgs;});
   };
 }

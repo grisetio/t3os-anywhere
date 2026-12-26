@@ -23,7 +23,7 @@ from .kexec_builder import (
     cloud_file,
     verified,
 )
-from .profiles import render_firewall
+from .profiles import file_patches, render_firewall
 from .storage import size_layout
 
 DISK_ID = "t3os-image"
@@ -133,6 +133,10 @@ def image_config(args, base_url: str):
             "t3os_install_ping": False,
         },
         "build_id": uuid.uuid4().hex,
+        "patches": [
+            patch.to_dict()
+            for patch in file_patches(args.network_profile, args.kernel_profile)
+        ],
         "upstream_tag": upstream.UPSTREAM_TAG,
         "upstream_commit": upstream.UPSTREAM_COMMIT,
         "artifact_mode": "cloudimg",

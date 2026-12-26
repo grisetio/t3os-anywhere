@@ -178,7 +178,10 @@ def validate_probe(value: Any) -> dict[str, Any]:
 
 def run_probe(client: SshClient) -> dict[str, Any]:
     result = client.script(
-        script_asset("preflight_probe.sh"), root=True, timeout=PROBE_TIMEOUT_SEC
+        script_asset("preflight_probe.sh"),
+        upstream.T3OS_TARBALL_URL,
+        root=True,
+        timeout=PROBE_TIMEOUT_SEC,
     )
     try:
         value = json.loads(result.stdout)

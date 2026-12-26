@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from t3os_anywhere import image_builder, vm_test
+from t3os_anywhere.profiles import file_patches
 
 
 class VMTest(unittest.TestCase):
@@ -146,6 +147,14 @@ class VMTest(unittest.TestCase):
         self.assertIsNone(cfg["storage"]["t3_lv_gib"])
         self.assertNotIn("authorized_keys", str(cfg))
         self.assertEqual(cfg["mode"], "image")
+        self.assertEqual(
+            cfg["patches"],
+            [
+                item.to_dict()
+                for item in file_patches(args.network_profile, args.kernel_profile)
+            ],
+        )
+        self.assertTrue(cfg["patches"])
         self.assertTrue(
             all(len(item["sha256"]) == 64 for item in cfg["artifacts"].values())
         )

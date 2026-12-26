@@ -89,8 +89,10 @@ jq -e '
    elif .rootfs_format == "img" then [.artifacts.cloudimg_img]
    else [.artifacts.cloudimg_squashfs] end + [.artifacts.t3os_tarball] |
      all(.[]; (.sha256 | test("^[0-9a-f]{64}$")) and
-              (.url | test("^https?://[^[:space:]]+$"))))
-' "$config" >/dev/null || fail 'incomplete artifact or profile configuration'
+              (.url | test("^https?://[^[:space:]]+$")))) and
+  (.patches | type == "array" and all(.[];
+    (.path | test("^/[a-zA-Z0-9/._-]+$")) and (.old_line | length > 0) and (.new_line | length > 0)))
+' "$config" >/dev/null || fail 'incomplete artifact, profile or patch configuration'
 [[ $network == vps || $network == lan ]] || fail 'unknown network profile'
 [[ $kernel == lts || $kernel == hardware-edge ]] || fail 'unknown kernel profile'
 [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ && $user != root ]] || fail 'unsafe user'
@@ -227,8 +229,44 @@ release_sources() {
     done <<<"$loops"
   fi
 }
+overlay_release() {
+  local source=$1 guide=$target/usr/local/share/t3os/guide
+  grep -Fxq "commit=$commit" "$source/VERSION"
+  grep -Fxq "version=${tag#v}" "$source/VERSION"
+  rsync -aHAX --chmod=Du=rwx,Dgo=rx,Fu=rwX,Fgo=rX "$source/stick/root/" "$target/"
+  mkdir -p "$guide/stick/root/etc/t3os"
+  cp -R "$source/docs" "$source/README.md" "$source/UPDATING.md" "$source/VERSION" "$guide/"
+  cp "$source/stick/root/etc/t3os/AGENTS.md" "$guide/stick/root/etc/t3os/"
+  install -m 755 "$source/bin/t3os-doctor" "$target/usr/local/bin/"
+  install -m 755 "$source/stick/install-linux-user.sh" "$target/usr/local/share/t3os/"
+  chmod 755 "$target"/usr/local/sbin/{t3os-firstboot,net-watchdog,t3os-wifi,t3os-tailscale-join,t3os-kernel-check,t3os-desktop-setup} \
+    "$target"/usr/local/bin/{t3os,t3os-space,t3os-update-agents,google-chrome} \
+    "$target"/usr/local/lib/t3os/{release,console,panel} \
+    "$target/etc/networkd-dispatcher/routable.d/50-t3os-wifi-powersave" "$target/etc/update-motd.d/01-t3os"
+}
+check_vps_firstboot() {
+  if [[ $network == vps ]] && grep -Fq 't3 up --lan' "$target/usr/local/sbin/t3os-firstboot"; then
+    fail 'first boot would open T3 Code to the local network'
+  fi
+}
+patch_files() {
+  local count index path old new
+  count=$(get '.patches | length')
+  for ((index = 0; index < count; index++)); do
+    path=$(get ".patches[$index].path")
+    old=$(get ".patches[$index].old_line")
+    new=$(get ".patches[$index].new_line")
+    OLD_LINE=$old NEW_LINE=$new awk '
+      $0 == ENVIRON["NEW_LINE"] { patched++ }
+      $0 == ENVIRON["OLD_LINE"] { matches++; $0 = ENVIRON["NEW_LINE"] }
+      { print }
+      END { exit !(matches + patched == 1) }
+    ' "$target$path" >"$state/patched" || fail "$path does not have exactly one line: $old"
+    cat "$state/patched" >"$target$path"
+  done
+}
 rootfs() {
-  local dir=$top/.install iso merged loop part source
+  local dir=$top/.install iso merged loop part
   mkdir -p "$dir"/{minimal,server,t3os,merged,iso}
   release_sources
   merged=$dir/merged
@@ -258,20 +296,8 @@ rootfs() {
   fi
   artifact t3os_tarball "$dir/t3os.tar.gz"
   tar -xzf "$dir/t3os.tar.gz" -C "$dir"
-  source=$dir/t3os
-  grep -Fxq "commit=$commit" "$source/VERSION"
-  grep -Fxq "version=${tag#v}" "$source/VERSION"
-  rsync -aHAX --chmod=Du=rwx,Dgo=rx,Fu=rwX,Fgo=rX "$source/stick/root/" "$target/"
-  local guide=$target/usr/local/share/t3os/guide
-  mkdir -p "$guide/stick/root/etc/t3os"
-  cp -R "$source/docs" "$source/README.md" "$source/UPDATING.md" "$source/VERSION" "$guide/"
-  cp "$source/stick/root/etc/t3os/AGENTS.md" "$guide/stick/root/etc/t3os/"
-  install -m 755 "$source/bin/t3os-doctor" "$target/usr/local/bin/"
-  install -m 755 "$source/stick/install-linux-user.sh" "$target/usr/local/share/t3os/"
-  chmod 755 "$target"/usr/local/sbin/{t3os-firstboot,net-watchdog,t3os-wifi,t3os-tailscale-join,t3os-kernel-check,t3os-desktop-setup} \
-    "$target"/usr/local/bin/{t3os,t3os-space,t3os-update-agents,google-chrome} \
-    "$target"/usr/local/lib/t3os/{release,console,panel} \
-    "$target/etc/networkd-dispatcher/routable.d/50-t3os-wifi-powersave" "$target/etc/update-motd.d/01-t3os"
+  overlay_release "$dir/t3os"
+  patch_files
   chmod 1777 "$target/tmp"
   rm -rf "$dir"
 }
@@ -310,12 +336,11 @@ FSTAB
   fi
 }
 packages() {
-  local kernel_package=linux-image-generic first=$target/usr/local/sbin/t3os-firstboot
+  local kernel_package=linux-image-generic
   if [[ $kernel == hardware-edge ]]; then
     kernel_package=linux-image-generic-hwe-26.04-edge
   else
     rm -f "$target/etc/apt/sources.list.d/t3os-kernel.sources" "$target/etc/apt/preferences.d/t3os-kernel" "$target/etc/apt/apt.conf.d/52t3os-kernel"
-    sed -i 's/"[$]kernel_package"/linux-image-generic/' "$first"
   fi
   local required=("$kernel_package" grub-common grub2-common grub-pc-bin grub-efi-amd64-bin efibootmgr lvm2 btrfs-progs xfsprogs snapper nftables openssh-server systemd-resolved netplan.io ca-certificates curl python3 sudo chrony cloud-init)
   if [[ $network == lan ]]; then required+=(wpasupplicant); fi
@@ -387,7 +412,7 @@ configure_user() {
   fi
 }
 configure_network() {
-  local cloud=$target/etc/cloud/cloud.cfg.d first=$target/usr/local/sbin/t3os-firstboot iface old
+  local cloud=$target/etc/cloud/cloud.cfg.d iface
   install -m 644 "$payload/firewall.nft" "$target/etc/t3os/firewall.nft"
   rm -f "$target"/etc/netplan/*.yaml
   if [[ $mode == image ]]; then
@@ -417,15 +442,7 @@ CLOUD
     ch netplan generate
     printf '%s\n' "${hostname:-$prefix}" >"$target/etc/hostname"
   fi
-  if [[ $network == vps ]]; then
-    old="  as_user 't3 up --lan --yes'"
-    if [[ $(grep -Fxc "$old" "$first") == 1 ]]; then
-      sed -i "s/^$old\$/  as_user 't3 service install'/" "$first"
-    fi
-    if grep -Fq "$old" "$first"; then fail 'unexpected upstream t3 up line'; fi
-    [[ $(grep -Fxc "  as_user 't3 service install'" "$first") == 1 ]] || fail 'upstream t3 up line changed'
-    sed -i '15c\- The VPS firewall blocks unsolicited public and private network access except for allowed ports. T3 listens locally. Ask before adding public_tcp or public_udp ports in /etc/t3os/firewall.nft and reloading t3os-firewall.' "$target/etc/t3os/AGENTS.md"
-  fi
+  check_vps_firstboot
 }
 units() { ch systemctl "$@"; }
 configure_units() {

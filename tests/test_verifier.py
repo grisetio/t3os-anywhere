@@ -119,6 +119,7 @@ def doctor(**statuses):
             "storage.swap",
             "screen.display",
             "screen.spaces",
+            "screen.vnc",
             "screen.desktop-mcp",
         )
     }
@@ -489,6 +490,13 @@ class UpstreamDoctor(VerifierCase):
         warned = report(run=doctor(network__speed="WARN"))
         self.assert_check(warned, "doctor.upstream", "warn", "network.speed")
         self.assertEqual(warned.status, "verified")
+
+    def test_agent_screens_need_every_desktop_check(self):
+        for name in ("display", "spaces", "vnc", "desktop-mcp"):
+            with self.subTest(name):
+                result = report(run=doctor(**{f"screen__{name}": "WARN"}))
+                self.assert_check(result, "desktop.agent_screens", "fail", name)
+                self.assertEqual(result.status, "failed")
 
     def test_a_silent_doctor_is_a_failure(self):
         result = report(run=DoctorRun(False, None, "not found"))

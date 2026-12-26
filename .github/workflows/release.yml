@@ -1,0 +1,195 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["CHANGELOG.md"]
+  workflow_run:
+    workflows: [Verify upstream]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_COMMITTER_NAME: github-actions[bot]
+  GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  prepare:
+    name: Prepare a release for a new default t3os
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch' || (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main'
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: ${{ github.workflow }}-prepare
+      cancel-in-progress: false
+    env:
+      GH_REPO: ${{ github.repository }}
+      HAS_APP: ${{ secrets.BUMP_APP_ID != '' && secrets.BUMP_APP_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan the release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          pull_request=$(gh pr list --base main --head release/prepare --state open --json number,isCrossRepository | jq 'map(select(.isCrossRepository == false)) | .[0].number // empty')
+          arguments=(--committer-email "$GIT_COMMITTER_EMAIL")
+          if [ -n "$VERIFIED_SHA" ]; then
+            arguments+=(--verified "$VERIFIED_SHA")
+          fi
+          if [ -n "$pull_request" ]; then
+            arguments+=(--branch origin/release/prepare)
+          fi
+          plan=$(python3 -I -B scripts/release.py prepare "${arguments[@]}")
+          action=$(jq --raw-output .action <<<"$plan")
+          message=$(jq --raw-output .message <<<"$plan")
+          echo "::notice title=Release plan ($action)::$message"
+          {
+            echo "action=$action"
+            echo "message=$message"
+            echo "tag=$(jq --raw-output '.tag // empty' <<<"$plan")"
+            echo "pull_request=$pull_request"
+          } >>"$GITHUB_OUTPUT"
+      - name: Mint a pull request token
+        id: app-token
+        if: env.HAS_APP == 'true' && (steps.plan.outputs.action == 'update' || steps.plan.outputs.action == 'keep')
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          app-id: ${{ secrets.BUMP_APP_ID }}
+          private-key: ${{ secrets.BUMP_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or update the pull request
+        id: pull-request
+        if: steps.plan.outputs.action == 'update'
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          add-paths: |
+            CHANGELOG.md
+            src/t3os_anywhere/__init__.py
+          base: main
+          branch: release/prepare
+          delete-branch: true
+          committer: ${{ env.GIT_COMMITTER_NAME }} <${{ env.GIT_COMMITTER_EMAIL }}>
+          commit-message: "chore(release): prepare ${{ steps.plan.outputs.tag }}"
+          title: "chore(release): prepare ${{ steps.plan.outputs.tag }}"
+          body: |
+            ${{ steps.plan.outputs.message }}.
+
+            This dates the unreleased changes in `CHANGELOG.md` and sets the package version. After it merges, the Release workflow tags `${{ steps.plan.outputs.tag }}` and creates the GitHub Release with those notes.
+
+            To change the notes, push another commit here. The workflow then leaves this pull request alone.
+      - name: Explain a refused pull request
+        if: failure() && steps.pull-request.outcome == 'failure' && env.HAS_APP != 'true'
+        run: |
+          echo "::error title=No pull request::Set BUMP_APP_ID and BUMP_APP_PRIVATE_KEY, or allow GitHub Actions to create pull requests in Settings > Actions > General"
+      - name: Enable auto-merge
+        if: steps.app-token.outcome == 'success' && (steps.pull-request.outputs.pull-request-number != '' || steps.plan.outputs.pull_request != '')
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number || steps.plan.outputs.pull_request }}
+        run: |
+          set -euo pipefail
+          auto_merge=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$auto_merge" != "true" ]; then
+            gh pr merge --auto --squash "$PR_NUMBER"
+          fi
+      - name: Start CI, which a pull request from github.token does not trigger
+        if: env.HAS_APP != 'true' && (steps.pull-request.outputs.pull-request-number != '' || steps.plan.outputs.pull_request != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number || steps.plan.outputs.pull_request }}
+        run: |
+          set -euo pipefail
+          head_sha=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)
+          runs=$(gh run list --workflow ci.yml --branch release/prepare --commit "$head_sha" --json databaseId --jq length)
+          if [ "$runs" -eq 0 ]; then
+            gh workflow run ci.yml --ref release/prepare
+          fi
+
+  tag:
+    name: Tag the newest release in the changelog
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: ${{ github.workflow }}-tag
+      cancel-in-progress: false
+    env:
+      GH_REPO: ${{ github.repository }}
+      HAS_APP: ${{ secrets.BUMP_APP_ID != '' && secrets.BUMP_APP_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan the tag and the GitHub Release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          plan=$(python3 -I -B scripts/release.py tag)
+          tag=$(jq --raw-output .tag <<<"$plan")
+          commit=$(jq --raw-output .commit <<<"$plan")
+          should_tag=$(jq --raw-output .should_tag <<<"$plan")
+          should_release=$(gh release list --limit 1000 --json tagName | jq --arg tag "$tag" 'all(.[]; .tagName != $tag)')
+          jq --raw-output .notes <<<"$plan" >"$RUNNER_TEMP/release-notes.md"
+          echo "::notice title=Release plan::$tag ($commit) needs a tag: $should_tag, needs a GitHub Release: $should_release"
+          {
+            echo "tag=$tag"
+            echo "commit=$commit"
+            echo "should_tag=$should_tag"
+            echo "should_release=$should_release"
+          } >>"$GITHUB_OUTPUT"
+      - name: Mint a release token
+        id: app-token
+        if: env.HAS_APP == 'true' && (steps.plan.outputs.should_tag == 'true' || steps.plan.outputs.should_release == 'true')
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          app-id: ${{ secrets.BUMP_APP_ID }}
+          private-key: ${{ secrets.BUMP_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Push the annotated tag
+        id: push
+        if: steps.plan.outputs.should_tag == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git tag --annotate "$TAG" --message "$TAG" "$COMMIT"
+          gh auth setup-git
+          git push origin "refs/tags/$TAG"
+      - name: Create the GitHub Release
+        if: steps.plan.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import copy
 import http.server
 import json
 import tempfile
 import threading
 import unittest
 from functools import partial
+from importlib.resources import files
 from pathlib import Path
 
 from t3os_anywhere import upstream
@@ -30,6 +32,7 @@ GIB = 1 << 30
 MAC = "52:54:00:12:34:56"
 BOOT_ID = "0b0c4a1e-6f2d-4c3b-9a51-1f2e3d4c5b6a"
 REACHABLE = ReachabilityResult(True, 206, "Partial Content")
+PINS_FILE = files("t3os_anywhere.assets").joinpath("releases.json")
 
 
 def interface(**changes):
@@ -325,6 +328,84 @@ class FieldRules(unittest.TestCase):
         )
 
 
+def pinned_value():
+    return json.loads(PINS_FILE.read_text(encoding="utf-8"))
+
+
+class PinnedReleases(unittest.TestCase):
+    def test_the_constants_describe_the_default_release(self):
+        value = pinned_value()
+        release = value["releases"][value["default"]]
+        assets = release["assets"]
+        iso = value["ubuntu"]["iso"]
+        for constant, expected in (
+            ("UPSTREAM_VERSION", value["default"]),
+            ("UPSTREAM_TAG", release["tag"]),
+            ("UPSTREAM_STAGE", release["stage"]),
+            ("UPSTREAM_COMMIT", release["commit"]),
+            ("T3OS_TARBALL_URL", assets["t3os.tar.gz"]["url"]),
+            ("T3OS_TARBALL_SHA256", assets["t3os.tar.gz"]["sha256"]),
+            ("T3OS_LAYER_URL", assets["t3os-packages.squashfs"]["url"]),
+            ("T3OS_LAYER_SHA256", assets["t3os-packages.squashfs"]["sha256"]),
+            ("UBUNTU_ISO_URL", iso["url"]),
+            ("UBUNTU_ISO_ARCHIVE_URL", iso["archive_url"]),
+            ("UBUNTU_ISO_SHA256", iso["sha256"]),
+            ("CLOUDIMG_SHA256", value["ubuntu"]["cloudimg"]["sha256"]),
+        ):
+            with self.subTest(constant):
+                self.assertEqual(getattr(upstream, constant), expected)
+
+    def test_a_published_release_stays_pinned_as_it_was(self):
+        release = upstream.PINS.releases["0.0.4"]
+        self.assertEqual(release.commit[:7], "dcbf156")
+        self.assertEqual(
+            release.assets[upstream.TARBALL_NAME].sha256,
+            "406905cae9e15f3673722ec57b18cadcb776491c4b72a0608a6750a1f96430d9",
+        )
+
+    def test_unusable_pins_are_refused_with_their_place(self):
+        def reverse_releases(pins):
+            pins["releases"] = dict(reversed(pins["releases"].items()))
+
+        def set_release(name, value):
+            return lambda pins: pins["releases"]["0.0.4"].update({name: value})
+
+        def set_asset(name, value):
+            asset = "t3os.tar.gz"
+            return lambda pins: pins["releases"]["0.0.4"]["assets"][asset].update(
+                {name: value}
+            )
+
+        def set_ubuntu(part, name, value):
+            return lambda pins: pins["ubuntu"][part].update({name: value})
+
+        other = "https://github.com/pingdotgg/t3os/releases/download/v0.0.5/t3os.tar.gz"
+        for change, message in (
+            (lambda pins: pins.update(default="9.9.9"), "'9.9.9' is not a pinned"),
+            (lambda pins: pins.update(default=["0.0.4"]), "default has the invalid"),
+            (lambda pins: pins.update(releases=[]), "releases must be an object"),
+            (lambda pins: pins.update(extra=1), "the top level needs exactly"),
+            (lambda pins: pins["releases"].update(latest={}), "a version in releases"),
+            (reverse_releases, "from oldest to newest"),
+            (set_release("tag", "v0.0.5"), r"releases\.0\.0\.4\.tag"),
+            (set_release("commit", "dcbf156"), r"releases\.0\.0\.4\.commit"),
+            (set_release("published_at", "2026-02-30T00:00:00Z"), "published_at"),
+            (set_release("assets", {}), r"0\.4\.assets needs exactly"),
+            (set_asset("url", other), r"t3os\.tar\.gz\.url"),
+            (set_asset("sha256", "A" * 64), r"t3os\.tar\.gz\.sha256"),
+            (set_ubuntu("iso", "url", "http://example.test/x"), r"iso\.url"),
+            (set_ubuntu("cloudimg", "serial", "20200101"), "serial_base_url"),
+            (set_ubuntu("cloudimg", "sha256", {"amd64": {}}), "'arm64'"),
+        ):
+            with self.subTest(message):
+                pins = copy.deepcopy(pinned_value())
+                change(pins)
+                with self.assertRaisesRegex(upstream.ArtifactError, message):
+                    upstream.parse_pins(json.dumps(pins))
+        with self.assertRaisesRegex(upstream.ArtifactError, "releases.json: "):
+            upstream.parse_pins("{")
+
+
 class QuietFileHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *arguments):
         return None
@@ -361,13 +442,14 @@ class PinnedArtifacts(unittest.TestCase):
 
     def test_every_digest_and_url_matches_the_contract(self):
         digests = upstream.pinned_digests("cloudimg", "amd64")
+        value = pinned_value()
         self.assertEqual(
             digests["cloudimg_squashfs"],
-            "79b8a3ba2edbf72379063ac1a19436585af3012f755ef87e01e508360069d8c0",
+            value["ubuntu"]["cloudimg"]["sha256"]["amd64"]["squashfs"],
         )
         self.assertEqual(
             digests["t3os_tarball"],
-            "406905cae9e15f3673722ec57b18cadcb776491c4b72a0608a6750a1f96430d9",
+            value["releases"][value["default"]]["assets"]["t3os.tar.gz"]["sha256"],
         )
         for arch in upstream.ARCHES:
             with self.subTest(arch):

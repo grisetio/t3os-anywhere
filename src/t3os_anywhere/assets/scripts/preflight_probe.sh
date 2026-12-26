@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-exec python3 - <<'PY'
+exec python3 - "${1:?missing t3os release URL}" <<'PY'
 import concurrent.futures
 import json
 import os
@@ -10,6 +10,7 @@ import pwd
 import re
 import shutil
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 
@@ -62,7 +63,7 @@ def macs(links):
 
 endpoints = {
     "ubuntu_archive": "https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease",
-    "github_releases": "https://github.com/pingdotgg/t3os/releases/download/v0.0.4/t3os.tar.gz",
+    "github_releases": sys.argv[1],
     "claude_downloads": "https://downloads.claude.ai/claude-code-releases/bootstrap.sh",
     "chatgpt_codex": "https://chatgpt.com/codex/install.sh",
     "t3_codes": "https://t3.codes/install.sh",
