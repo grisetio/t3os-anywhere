@@ -26,6 +26,7 @@ jobs:
     permissions:
       actions: write
       contents: write
+      issues: write
       pull-requests: write
     env:
       GH_REPO: ${{ github.repository }}
@@ -64,7 +65,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ steps.check.outputs.target }}
-        run: python3 -I -B scripts/bump_upstream.py "$TARGET"
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/bump_upstream.py "$TARGET" 2>&1 | tee "$RUNNER_TEMP/bump-error.log"
+      - name: Report compatibility check failure
+        if: failure() && steps.pin.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.check.outputs.target }}
+          CURRENT: ${{ steps.check.outputs.current }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Update to t3os v${TARGET} failed"
+          python3 -I -B - <<'PY' >"$RUNNER_TEMP/issue-body.md"
+          import os, pathlib
+          target = os.environ["TARGET"]
+          current = os.environ["CURRENT"]
+          run_url = os.environ["RUN_URL"]
+          log_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "bump-error.log"
+          raw = log_path.read_text(encoding="utf-8", errors="replace").strip() if log_path.is_file() else ""
+          lines = raw.splitlines()[-80:]
+          snippet = "\n".join(lines)[-6000:] or "(no output captured)"
+          fence = "````"
+          while fence in snippet:
+              fence += "`"
+          print(
+              f"Automated update from `v{current}` to [t3os v{target}]"
+              f"(https://github.com/pingdotgg/t3os/releases/tag/v{target}) "
+              f"failed the pin or compatibility check.\n\n"
+              f"- Upstream diff: https://github.com/pingdotgg/t3os/compare/v{current}...v{target}\n"
+              f"- Workflow run: {run_url}\n\n"
+              f"{fence}text\n{snippet}\n{fence}"
+          )
+          PY
+          existing=$(gh api --method GET --paginate "repos/${GH_REPO}/issues" -f state=open -f creator='github-actions[bot]' -F per_page=100 |
+            jq --slurp --arg title "$title" '[.[][] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == $title)] | .[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file "$RUNNER_TEMP/issue-body.md"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue-body.md"
+          fi
       - name: Mint a pull request token
         id: app-token
         if: steps.pin.outcome == 'success' && env.HAS_APP == 'true'
