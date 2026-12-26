@@ -2,52 +2,27 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import json
 import os
+import re
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from importlib.resources import files
 from pathlib import Path
+from typing import Any
 
-UPSTREAM_TAG = "v0.0.4"
-UPSTREAM_VERSION = "0.0.4"
-UPSTREAM_STAGE = "alpha"
-UPSTREAM_COMMIT = "dcbf1566c10c0ebd4874b773055e65405cc8fd53"
-
-T3OS_TARBALL_URL = (
-    "https://github.com/pingdotgg/t3os/releases/download/v0.0.4/t3os.tar.gz"
-)
-T3OS_TARBALL_SHA256 = "406905cae9e15f3673722ec57b18cadcb776491c4b72a0608a6750a1f96430d9"
-T3OS_LAYER_URL = (
-    "https://github.com/pingdotgg/t3os/releases/download/v0.0.4/t3os-packages.squashfs"
-)
-T3OS_LAYER_SHA256 = "44a917aa463116c9f4155f88ad96f6875189b0aebdd9f2f3d09d8a67e25a95e8"
-UBUNTU_ISO_URL = "https://releases.ubuntu.com/26.04/ubuntu-26.04-live-server-amd64.iso"
-UBUNTU_ISO_ARCHIVE_URL = (
-    "https://old-releases.ubuntu.com/releases/26.04/ubuntu-26.04-live-server-amd64.iso"
-)
-UBUNTU_ISO_SHA256 = "dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9"
-
-CLOUDIMG_BASE_URL = "https://cloud-images.ubuntu.com/releases/26.04/release"
-CLOUDIMG_SERIAL_BASE_URL = (
-    "https://cloud-images.ubuntu.com/releases/resolute/release-20261212"
-)
-CLOUDIMG_SHA256 = {
-    "amd64": {
-        "squashfs": "79b8a3ba2edbf72379063ac1a19436585af3012f755ef87e01e508360069d8c0",
-        "img": "3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0",
-        "vmlinuz": "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3",
-        "initrd": "c8fb2cb54fcf0de1ab0e7551b3ffec21c48f61515681e396ea8ab9170f7d2997",
-    },
-    "arm64": {
-        "squashfs": "750d91bd45cd6ed42193b1855063c05d48075354951a78a18008236af73d35ce",
-        "img": "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950",
-        "vmlinuz": "e5158ae0a8fe66c649b77e036632c1327d3b199a8a17debeea3f3b66dd010ea9",
-        "initrd": "58ae7be800309d8467c2a8824a31767e9c4a0890c8960ffb42913ab753e8ec4a",
-    },
-}
-
+UPSTREAM_REPO = "pingdotgg/t3os"
+TARBALL_NAME = "t3os.tar.gz"
+LAYER_NAME = "t3os-packages.squashfs"
+PACKAGE_LIST_NAME = "t3os-packages.txt"
+VERSION_NAME = "VERSION"
+RELEASE_ASSETS = (TARBALL_NAME, LAYER_NAME, PACKAGE_LIST_NAME, VERSION_NAME)
+CLOUDIMG_KINDS = ("squashfs", "img", "vmlinuz", "initrd")
 ARCHES = ("amd64", "arm64")
 ARTIFACT_MODES = ("cloudimg", "layer")
 ARCH_ALIASES = {
@@ -66,6 +41,195 @@ class ArtifactError(ValueError):
 
 class ArtifactUnavailable(ArtifactError):
     pass
+
+
+def pinned_text(value: Any, pattern: str, where: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(pattern, value, re.ASCII):
+        raise ArtifactError(f"releases.json: {where} has the invalid value {value!r}")
+    return value
+
+
+def pinned_table(value: Any, names: tuple[str, ...], where: str) -> Mapping[str, Any]:
+    if not isinstance(value, dict) or set(value) != set(names):
+        found = sorted(value) if isinstance(value, dict) else value
+        raise ArtifactError(
+            f"releases.json: {where} needs exactly {sorted(names)}, found {found!r}"
+        )
+    return value
+
+
+def release_asset_url(version: str, name: str) -> str:
+    return f"https://github.com/{UPSTREAM_REPO}/releases/download/v{version}/{name}"
+
+
+@dataclass(frozen=True)
+class PinnedFile:
+    url: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class PinnedRelease:
+    version: str
+    tag: str
+    stage: str
+    commit: str
+    published_at: str
+    assets: dict[str, PinnedFile]
+
+    @classmethod
+    def parse(cls, version: str, value: Any) -> PinnedRelease:
+        where = f"releases.{version}"
+        pinned_text(version, r"\d+\.\d+\.\d+", "a version in releases")
+        fields = pinned_table(
+            value, ("tag", "stage", "commit", "published_at", "assets"), where
+        )
+        assets = {}
+        for name, entry in pinned_table(
+            fields["assets"], RELEASE_ASSETS, f"{where}.assets"
+        ).items():
+            place = f"{where}.assets.{name}"
+            pinned = pinned_table(entry, ("url", "sha256"), place)
+            url = re.escape(release_asset_url(version, name))
+            assets[name] = PinnedFile(
+                pinned_text(pinned["url"], url, f"{place}.url"),
+                pinned_text(pinned["sha256"], r"[0-9a-f]{64}", f"{place}.sha256"),
+            )
+        published_at = pinned_text(
+            fields["published_at"],
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",
+            f"{where}.published_at",
+        )
+        try:
+            datetime.fromisoformat(published_at)
+        except ValueError as error:
+            raise ArtifactError(
+                f"releases.json: {where}.published_at: {error}"
+            ) from None
+        return cls(
+            version=version,
+            tag=pinned_text(fields["tag"], re.escape(f"v{version}"), f"{where}.tag"),
+            stage=pinned_text(fields["stage"], r"[a-z]*", f"{where}.stage"),
+            commit=pinned_text(fields["commit"], r"[0-9a-f]{40}", f"{where}.commit"),
+            published_at=published_at,
+            assets=assets,
+        )
+
+
+@dataclass(frozen=True)
+class UbuntuPins:
+    version: str
+    iso: PinnedFile
+    iso_archive_url: str
+    serial: str
+    cloudimg_base_url: str
+    cloudimg_serial_base_url: str
+    cloudimg_sha256: dict[str, dict[str, str]]
+
+    @classmethod
+    def parse(cls, value: Any) -> UbuntuPins:
+        fields = pinned_table(value, ("version", "iso", "cloudimg"), "ubuntu")
+        iso = pinned_table(
+            fields["iso"], ("url", "archive_url", "sha256"), "ubuntu.iso"
+        )
+        images = pinned_table(
+            fields["cloudimg"],
+            ("serial", "base_url", "serial_base_url", "sha256"),
+            "ubuntu.cloudimg",
+        )
+        serial = pinned_text(
+            images["serial"], r"\d{8}(\.\d+)?", "ubuntu.cloudimg.serial"
+        )
+        digests = {
+            arch: {
+                kind: pinned_text(
+                    digest, r"[0-9a-f]{64}", f"ubuntu.cloudimg.sha256.{arch}.{kind}"
+                )
+                for kind, digest in pinned_table(
+                    kinds, CLOUDIMG_KINDS, f"ubuntu.cloudimg.sha256.{arch}"
+                ).items()
+            }
+            for arch, kinds in pinned_table(
+                images["sha256"], ARCHES, "ubuntu.cloudimg.sha256"
+            ).items()
+        }
+        https = r"https://[^\s?#]+[^/\s?#]"
+        return cls(
+            version=pinned_text(fields["version"], r"\d\d\.\d\d", "ubuntu.version"),
+            iso=PinnedFile(
+                pinned_text(iso["url"], https, "ubuntu.iso.url"),
+                pinned_text(iso["sha256"], r"[0-9a-f]{64}", "ubuntu.iso.sha256"),
+            ),
+            iso_archive_url=pinned_text(
+                iso["archive_url"], https, "ubuntu.iso.archive_url"
+            ),
+            serial=serial,
+            cloudimg_base_url=pinned_text(
+                images["base_url"], https, "ubuntu.cloudimg.base_url"
+            ),
+            cloudimg_serial_base_url=pinned_text(
+                images["serial_base_url"],
+                rf"https://[^\s?#]+/release-{re.escape(serial)}",
+                "ubuntu.cloudimg.serial_base_url",
+            ),
+            cloudimg_sha256=digests,
+        )
+
+
+@dataclass(frozen=True)
+class Pins:
+    default: str
+    releases: dict[str, PinnedRelease]
+    ubuntu: UbuntuPins
+
+    @property
+    def current(self) -> PinnedRelease:
+        return self.releases[self.default]
+
+
+def parse_pins(text: str) -> Pins:
+    try:
+        value = json.loads(text)
+    except ValueError as error:
+        raise ArtifactError(f"releases.json: {error}") from None
+    fields = pinned_table(value, ("default", "releases", "ubuntu"), "the top level")
+    if not isinstance(fields["releases"], dict):
+        raise ArtifactError("releases.json: releases must be an object")
+    releases = {
+        version: PinnedRelease.parse(version, entry)
+        for version, entry in fields["releases"].items()
+    }
+    order = [tuple(map(int, version.split("."))) for version in releases]
+    if order != sorted(order):
+        raise ArtifactError("releases.json: releases must go from oldest to newest")
+    default = pinned_text(fields["default"], r"\d+\.\d+\.\d+", "default")
+    if default not in releases:
+        raise ArtifactError(
+            f"releases.json: the default {default!r} is not a pinned release"
+        )
+    return Pins(default, releases, UbuntuPins.parse(fields["ubuntu"]))
+
+
+PINS = parse_pins(
+    files("t3os_anywhere.assets").joinpath("releases.json").read_text(encoding="utf-8")
+)
+
+UPSTREAM_TAG = PINS.current.tag
+UPSTREAM_VERSION = PINS.current.version
+UPSTREAM_STAGE = PINS.current.stage
+UPSTREAM_COMMIT = PINS.current.commit
+
+T3OS_TARBALL_URL = PINS.current.assets[TARBALL_NAME].url
+T3OS_TARBALL_SHA256 = PINS.current.assets[TARBALL_NAME].sha256
+T3OS_LAYER_URL = PINS.current.assets[LAYER_NAME].url
+T3OS_LAYER_SHA256 = PINS.current.assets[LAYER_NAME].sha256
+UBUNTU_ISO_URL = PINS.ubuntu.iso.url
+UBUNTU_ISO_ARCHIVE_URL = PINS.ubuntu.iso_archive_url
+UBUNTU_ISO_SHA256 = PINS.ubuntu.iso.sha256
+
+CLOUDIMG_BASE_URL = PINS.ubuntu.cloudimg_base_url
+CLOUDIMG_SERIAL_BASE_URL = PINS.ubuntu.cloudimg_serial_base_url
+CLOUDIMG_SHA256 = PINS.ubuntu.cloudimg_sha256
 
 
 @dataclass(frozen=True)

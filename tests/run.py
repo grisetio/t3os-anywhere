@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import io
 import pathlib
 import sys
@@ -9,18 +10,16 @@ import unittest
 
 
 def main(argv: list[str]) -> int:
-    verbose = "--verbose" in argv or "-v" in argv
-    unknown = [a for a in argv[1:] if a not in ("--verbose", "-v")]
-    if unknown:
-        print(f"unknown arguments: {' '.join(unknown)}", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(prog="run.py", description="Run the unit tests.")
+    parser.add_argument("-v", "--verbose", action="store_true", help="list each test")
+    options = parser.parse_args(argv)
 
     root = pathlib.Path(__file__).resolve().parent.parent
     loader = unittest.TestLoader()
     suite = loader.discover(start_dir=str(root / "tests"), pattern="test_*.py")
     start = time.monotonic()
 
-    if verbose:
+    if options.verbose:
         result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
         return 0 if result.wasSuccessful() else 1
 
@@ -36,4 +35,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main(sys.argv[1:]))

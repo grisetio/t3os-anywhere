@@ -10,6 +10,7 @@ from test_models import interface, topology
 from t3os_anywhere.profiles import (
     AGENTS_VPS_PATCH,
     CLOUDIMG_CONFIG_PATH,
+    FIRSTBOOT_LTS_PATCH,
     FIRSTBOOT_NO_LAN_PATCH,
     UPSTREAM_CLOUD_CONFIG_PATH,
     VPS_MASKED_UNITS,
@@ -126,7 +127,7 @@ class Firewall(unittest.TestCase):
 
 class UpstreamPatches(unittest.TestCase):
     def test_a_patch_changes_one_line_and_is_idempotent(self):
-        for patch in (FIRSTBOOT_NO_LAN_PATCH, AGENTS_VPS_PATCH):
+        for patch in (FIRSTBOOT_NO_LAN_PATCH, FIRSTBOOT_LTS_PATCH, AGENTS_VPS_PATCH):
             with self.subTest(patch.path):
                 text = f"before\n{patch.old_line}\nafter\n"
                 patched = patch.apply(text)
@@ -143,19 +144,23 @@ class UpstreamPatches(unittest.TestCase):
             with self.subTest(text), self.assertRaises(ProfileError):
                 patch.apply(text)
 
-    def test_only_the_vps_profile_changes_upstream(self):
-        self.assertEqual(
-            file_patches("vps"), (FIRSTBOOT_NO_LAN_PATCH, AGENTS_VPS_PATCH)
-        )
-        self.assertEqual(file_patches("lan"), ())
+    def test_each_profile_changes_only_what_it_needs(self):
+        vps = (FIRSTBOOT_NO_LAN_PATCH, AGENTS_VPS_PATCH)
+        for network, kernel, patches in (
+            ("vps", "lts", (*vps, FIRSTBOOT_LTS_PATCH)),
+            ("vps", "hardware-edge", vps),
+            ("lan", "lts", (FIRSTBOOT_LTS_PATCH,)),
+            ("lan", "hardware-edge", ()),
+        ):
+            with self.subTest(network=network, kernel=kernel):
+                self.assertEqual(file_patches(network, kernel), patches)
+        self.assertIn(kernel_spec("lts").package, FIRSTBOOT_LTS_PATCH.new_line)
         self.assertEqual(masked_units("vps"), VPS_MASKED_UNITS)
         self.assertEqual(masked_units("lan"), ())
 
     def test_the_target_worker_applies_the_same_profile(self):
         worker = worker_script()
         for text in (
-            FIRSTBOOT_NO_LAN_PATCH.new_line,
-            AGENTS_VPS_PATCH.new_line,
             *VPS_MASKED_UNITS,
             *kernel_spec("lts").removed_files,
             kernel_spec("lts").package,

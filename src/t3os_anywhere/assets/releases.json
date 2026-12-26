@@ -1,0 +1,80 @@
+{
+  "default": "0.0.6",
+  "releases": {
+    "0.0.4": {
+      "tag": "v0.0.4",
+      "stage": "alpha",
+      "commit": "dcbf1566c10c0ebd4874b773055e65405cc8fd53",
+      "published_at": "2026-12-25T18:30:28Z",
+      "assets": {
+        "t3os.tar.gz": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.4/t3os.tar.gz",
+          "sha256": "406905cae9e15f3673722ec57b18cadcb776491c4b72a0608a6750a1f96430d9"
+        },
+        "t3os-packages.squashfs": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.4/t3os-packages.squashfs",
+          "sha256": "44a917aa463116c9f4155f88ad96f6875189b0aebdd9f2f3d09d8a67e25a95e8"
+        },
+        "t3os-packages.txt": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.4/t3os-packages.txt",
+          "sha256": "3f76c5f468e7febe5c786709cf7cf5a90d528f26c77e2e5e66284efbe3aa1963"
+        },
+        "VERSION": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.4/VERSION",
+          "sha256": "8d99619cc5fa9ad3d0c07ed1b117166661022ef15ef9488c79eda7271fc0f512"
+        }
+      }
+    },
+    "0.0.6": {
+      "tag": "v0.0.6",
+      "stage": "alpha",
+      "commit": "808d72338a3f6459b57f8f6be5b9ac6f38ce233f",
+      "published_at": "2026-12-26T04:05:10Z",
+      "assets": {
+        "t3os.tar.gz": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.6/t3os.tar.gz",
+          "sha256": "3725e700b12125b541b2cef6ec493f026c0d5b58e06c5e1f816fa7127df16731"
+        },
+        "t3os-packages.squashfs": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.6/t3os-packages.squashfs",
+          "sha256": "478d923d316e1ee697022b2bd78310641599223a5c1fc8d01137b295082bfb3c"
+        },
+        "t3os-packages.txt": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.6/t3os-packages.txt",
+          "sha256": "3f76c5f468e7febe5c786709cf7cf5a90d528f26c77e2e5e66284efbe3aa1963"
+        },
+        "VERSION": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.6/VERSION",
+          "sha256": "e3635567115a1b6dd29674420eff28bc8b4812e18e698bff1bb2ea1390df0849"
+        }
+      }
+    }
+  },
+  "ubuntu": {
+    "version": "26.04",
+    "iso": {
+      "url": "https://releases.ubuntu.com/26.04/ubuntu-26.04-live-server-amd64.iso",
+      "archive_url": "https://old-releases.ubuntu.com/releases/26.04/ubuntu-26.04-live-server-amd64.iso",
+      "sha256": "dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9"
+    },
+    "cloudimg": {
+      "serial": "20261212",
+      "base_url": "https://cloud-images.ubuntu.com/releases/26.04/release",
+      "serial_base_url": "https://cloud-images.ubuntu.com/releases/resolute/release-20261212",
+      "sha256": {
+        "amd64": {
+          "squashfs": "79b8a3ba2edbf72379063ac1a19436585af3012f755ef87e01e508360069d8c0",
+          "img": "3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0",
+          "vmlinuz": "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3",
+          "initrd": "c8fb2cb54fcf0de1ab0e7551b3ffec21c48f61515681e396ea8ab9170f7d2997"
+        },
+        "arm64": {
+          "squashfs": "750d91bd45cd6ed42193b1855063c05d48075354951a78a18008236af73d35ce",
+          "img": "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950",
+          "vmlinuz": "e5158ae0a8fe66c649b77e036632c1327d3b199a8a17debeea3f3b66dd010ea9",
+          "initrd": "58ae7be800309d8467c2a8824a31767e9c4a0890c8960ffb42913ab753e8ec4a"
+        }
+      }
+    }
+  }
+}

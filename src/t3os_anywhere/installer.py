@@ -35,7 +35,7 @@ from t3os_anywhere.network import (
     rfc5549_dropin_path,
 )
 from t3os_anywhere.planner import PlanOptions, Preflight
-from t3os_anywhere.profiles import topology_firewall
+from t3os_anywhere.profiles import file_patches, topology_firewall
 from t3os_anywhere.ssh import (
     PINNED_KEY_ALGORITHM,
     Endpoint,
@@ -415,6 +415,11 @@ def plan_drift(saved: InstallPlan, live: InstallPlan) -> list[str]:
         for name in ("selected_disk_by_id", "disk_bytes", "serial", "wwn", "vg_name"):
             if getattr(live.storage, name) != getattr(saved.storage, name):
                 drift.append(f"storage.{name} changed")
+    drift.extend(
+        f"the pinned artifact {name} changed"
+        for name, digest in sorted(saved.artifacts.digests.items())
+        if live.artifacts.digests.get(name, digest) != digest
+    )
     drift.extend(f"new blocker: {item}" for item in live.blockers)
     return drift
 
@@ -447,6 +452,25 @@ def deb_digests(directory: Path) -> dict[str, str]:
     return {path.name: upstream.sha256_file(path) for path in deb_files(directory)}
 
 
+def check_pinned_artifacts(
+    plan: InstallPlan, artifacts: tuple[upstream.Artifact, ...]
+) -> None:
+    if any(plan.artifacts.digests.get(item.name) != item.sha256 for item in artifacts):
+        raise PlanDrift(
+            f"the plan pins other artifacts (t3os {plan.artifacts.upstream_tag}) than this "
+            f"t3os-anywhere (t3os {upstream.UPSTREAM_TAG}); make a new plan, or resume with the "
+            "t3os-anywhere version that made this one"
+        )
+
+
+def planned_artifacts(plan: InstallPlan) -> tuple[upstream.Artifact, ...]:
+    artifacts = upstream.install_artifacts(
+        plan.artifacts.artifact_mode, plan.target.arch
+    )
+    check_pinned_artifacts(plan, artifacts)
+    return artifacts
+
+
 def build_worker_config(
     plan: InstallPlan,
     artifact_urls: Mapping[str, str | None],
@@ -454,9 +478,7 @@ def build_worker_config(
 ) -> dict[str, Any]:
     if plan.storage is None or plan.network is None:
         raise ModelError("a blocked plan has no worker configuration")
-    artifacts = upstream.install_artifacts(
-        plan.artifacts.artifact_mode, plan.target.arch
-    )
+    artifacts = planned_artifacts(plan)
     config: dict[str, Any] = {
         "mode": "remote",
         "build_id": plan.plan_id,
@@ -476,6 +498,12 @@ def build_worker_config(
         "payload_dir": PAYLOAD_DIR,
         "storage": plan.storage.to_dict(),
         "profile": plan.profile.to_dict(),
+        "patches": [
+            patch.to_dict()
+            for patch in file_patches(
+                plan.profile.network_profile, plan.profile.kernel_profile
+            )
+        ],
         "management_iface": plan.network.management_iface,
         "installed_port": plan.network.ssh_listen_port,
         "original_boot_id": plan.target.original_boot_id,
@@ -906,9 +934,7 @@ class Installer:
     def upload_files(self) -> dict[str, Path]:
         result = {}
         if self.settings.upload_artifacts:
-            for artifact in upstream.install_artifacts(
-                self.plan.artifacts.artifact_mode, self.plan.target.arch
-            ):
+            for artifact in planned_artifacts(self.plan):
                 result[f"{UPLOAD_DIR}/{artifact.filename}"] = self.local_artifact(
                     artifact
                 )
@@ -920,6 +946,8 @@ class Installer:
     def start_kexec(self, original: SshClient) -> None:
         plan = self.plan
         assert plan.network is not None
+        check_pinned_artifacts(plan, upstream.rescue_artifacts(plan.target.arch))
+        self.worker_config()
         kernel, initrd = self.prepare_boot_files()
         self.upload_files()
         scratch_root, _ = self.facts.best_scratch()
@@ -1021,9 +1049,34 @@ class Installer:
             self.state.record(Phase.DISK_WRITTEN)
 
     def worker_config(self) -> dict[str, Any]:
+        artifacts = planned_artifacts(self.plan)
         path = self.state.directory / "worker-config.json"
         if path.is_file():
-            return json.loads(path.read_text())
+            cached = json.loads(path.read_text())
+            expected_patches = [
+                patch.to_dict()
+                for patch in file_patches(
+                    self.plan.profile.network_profile, self.plan.profile.kernel_profile
+                )
+            ]
+            cached_artifacts = cached.get("artifacts")
+            if (
+                cached.get("upstream_tag") != self.plan.artifacts.upstream_tag
+                or cached.get("upstream_commit") != self.plan.artifacts.upstream_commit
+                or cached.get("patches") != expected_patches
+                or not isinstance(cached_artifacts, dict)
+                or any(
+                    not isinstance(cached_artifacts.get(item.name), dict)
+                    or cached_artifacts[item.name].get("sha256") != item.sha256
+                    for item in artifacts
+                )
+            ):
+                raise PlanDrift(
+                    f"cached worker configuration does not match this t3os-anywhere "
+                    f"(t3os {upstream.UPSTREAM_TAG}); make a new plan, or resume with the "
+                    "t3os-anywhere version that made this one"
+                )
+            return cached
         cache = self.settings.deb_cache
         config = build_worker_config(
             self.plan,

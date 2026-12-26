@@ -5,6 +5,7 @@ import getpass
 import io
 import json
 import os
+import pwd
 import shutil
 import signal
 import socket
@@ -680,6 +681,10 @@ class PinnedHostKeys(TemporaryFolder):
             ("PubkeyAcceptedAlgorithms=ssh-ed25519",),
         )
 
+    @unittest.skipUnless(
+        os.access(pwd.getpwuid(os.getuid()).pw_shell, os.X_OK),
+        "sshd refuses an account without a login shell",
+    )
     def test_the_pinned_key_connects_and_input_stays_off_the_command_line(self):
         pin_host_key(self.hosts, (), "t3os-rescue-x", self.host.public_line)
         client = self.client()

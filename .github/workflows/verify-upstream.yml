@@ -1,0 +1,44 @@
+name: Verify upstream
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  push:
+    branches: [main]
+    paths: ["src/t3os_anywhere/assets/releases.json"]
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Also download the Ubuntu images and the package layer, about 7 GB
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify the pinned files and build the rescue initrd
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - name: Verify the pinned URLs and the default release
+        env:
+          ALL: ${{ inputs.all && '--all' || '' }}
+        run: nix develop --command just verify-upstream ${ALL:+"$ALL"}
+      - name: Build the rescue initrd
+        run: |
+          set -euo pipefail
+          nix run ".#t3os-anywhere" -- build-kexec --json --cache-dir "$RUNNER_TEMP/cache" --output "$RUNNER_TEMP/t3os-kexec-initrd.img"
+          test -s "$RUNNER_TEMP/t3os-kexec-initrd.img"

@@ -14,7 +14,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fake_upstream import NEW, commit_of, needs_worker_tools, release_files
+
 from t3os_anywhere.kexec_builder import SCRIPTS
+from t3os_anywhere.profiles import file_patches
+from t3os_anywhere.upstream import T3OS_TARBALL_URL
+
+UPSTREAM_SSHD = "00-t3os.conf"
+CLOUD_INIT_SSHD = "50-cloud-init.conf"
 
 
 def script(name):
@@ -82,7 +89,8 @@ class ScriptsTest(unittest.TestCase):
             patch("shutil.which", return_value="/usr/bin/stub"),
             patch("shutil.disk_usage", return_value=SimpleNamespace(free=2**30)),
             patch("subprocess.run", side_effect=fake_run),
-            patch("urllib.request.urlopen", side_effect=OSError("offline")),
+            patch("urllib.request.urlopen", side_effect=OSError("offline")) as opened,
+            patch.object(sys, "argv", ["-", T3OS_TARBALL_URL]),
             redirect_stdout(io.StringIO()) as out,
         ):
             runpy.run_path(str(probe_path))
@@ -115,8 +123,22 @@ class ScriptsTest(unittest.TestCase):
                 "t3_codes",
             },
         )
+        requested = {call.args[0].full_url for call in opened.call_args_list}
+        self.assertIn(T3OS_TARBALL_URL, requested)
+        self.assertEqual(len(requested), 5)
         for row in probe["reachability"].values():
             self.assertEqual(row, {"ok": False, "status_code": 0, "detail": "offline"})
+
+    def test_preflight_needs_the_release_url(self):
+        failure = subprocess.run(
+            ["sh", "-s"],
+            input=script("preflight_probe"),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn("missing t3os release URL", failure.stderr)
 
     def test_rescue_order_and_key_only(self):
         script_text = script("kexec_sshd")
@@ -169,6 +191,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn("update-initramfs -c -k", code)
         self.assertIn("lowerdir=$dir/t3os:$dir/server:$dir/minimal", code)
         self.assertIn("rsync -aHAX", code)
+        self.assertIn('overlay_release "$dir/t3os"\n  patch_files\n', code)
         self.assertIn("--removable --no-nvram", code)
         self.assertIn("--target=i386-pc", code)
         self.assertLess(code.index("cloud-init clean"), code.index("day-0"))
@@ -179,6 +202,119 @@ class ScriptsTest(unittest.TestCase):
             code.index('btrfs subvolume snapshot "$top/@"'),
             code.index("ch update-grub"),
         )
+
+    def test_the_ssh_settings_sort_before_cloud_init(self):
+        name = section("target_worker", "sshd_config.d/", '"')
+        ordered = sorted([UPSTREAM_SSHD, CLOUD_INIT_SSHD, name])
+        self.assertEqual(ordered, [name, UPSTREAM_SSHD, CLOUD_INIT_SSHD])
+        line = f'printf \'Port %s\\n\' "$port" >"$target/etc/ssh/sshd_config.d/{name}"'
+        self.assertIn(line, script("target_worker"))
+
+    @unittest.skipUnless(shutil.which("sshd"), "sshd not installed")
+    def test_passwords_stay_off_and_both_ports_listen(self):
+        ours = section("target_worker", "sshd_config.d/", '"')
+        for upstream_name, passwords in (
+            (UPSTREAM_SSHD, "no"),
+            ("90-t3os.conf", "yes"),
+        ):
+            with self.subTest(upstream_name), tempfile.TemporaryDirectory() as work:
+                folder = Path(work)
+                (folder / ours).write_text("Port 2222\n")
+                (folder / upstream_name).write_text("PasswordAuthentication no\n")
+                (folder / CLOUD_INIT_SSHD).write_text("PasswordAuthentication yes\n")
+                config = folder / "sshd_config"
+                config.write_text(f"Include {folder}/*.conf\nPort 22\n")
+                result = subprocess.run(
+                    [shutil.which("sshd"), "-G", "-f", str(config)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                settings = result.stdout.lower().splitlines()
+                self.assertIn(f"passwordauthentication {passwords}", settings)
+                self.assertIn("port 22", settings)
+                self.assertIn("port 2222", settings)
+
+    def overlay(self, files, patches):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name, text in files.items():
+            path = root / "source" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        for name in ("target", "state"):
+            (root / name).mkdir()
+        config = {
+            "upstream_tag": f"v{NEW}",
+            "upstream_commit": commit_of(NEW),
+            "patches": [item.to_dict() for item in patches],
+        }
+        (root / "config").write_text(json.dumps(config))
+        functions = "".join(
+            f"{name}() {{"
+            + section("target_worker", f"\n{name}() {{", "\n}\n")
+            + "\n}\n"
+            for name in ("overlay_release", "patch_files")
+        )
+        code = f"""
+set -Eeuo pipefail
+fail() {{ echo "$*" >&2; exit 42; }}
+target=$1/target state=$1/state config=$1/config
+get() {{ jq -er "$1" "$config"; }}
+tag=$(get .upstream_tag)
+commit=$(get .upstream_commit)
+{functions}
+overlay_release "$1/source"
+patch_files
+patch_files
+"""
+        return root / "target", run_bash(code, root, check=False)
+
+    @needs_worker_tools
+    def test_the_worker_patches_files_like_the_profile_says(self):
+        files = release_files(NEW, b"")
+        for network, kernel in (
+            ("vps", "lts"),
+            ("lan", "lts"),
+            ("lan", "hardware-edge"),
+        ):
+            with self.subTest(network=network, kernel=kernel):
+                patches = file_patches(network, kernel)
+                target, result = self.overlay(files, patches)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for path in {item.path for item in file_patches("vps", "lts")}:
+                    expected = files[f"stick/root{path}"]
+                    for item in patches:
+                        if item.path == path:
+                            expected = item.apply(expected)
+                    self.assertEqual(Path(f"{target}{path}").read_text(), expected)
+                firstboot = target / "usr/local/sbin/t3os-firstboot"
+                self.assertEqual(firstboot.stat().st_mode & 0o777, 0o755)
+
+    @needs_worker_tools
+    def test_the_worker_stops_when_upstream_changed_a_patched_line(self):
+        patches = file_patches("vps", "lts")
+        for item in patches:
+            name = f"stick/root{item.path}"
+            files = release_files(NEW, b"")
+            for text in (
+                files[name].replace(item.old_line, "changed"),
+                f"{files[name]}{item.old_line}\n",
+                f"{files[name]}{item.new_line}\n",
+            ):
+                with self.subTest(path=item.path, text=text):
+                    _, result = self.overlay(files | {name: text}, patches)
+                    self.assertEqual(result.returncode, 42, result.stderr)
+                    self.assertIn("does not have exactly one line", result.stderr)
+
+    @needs_worker_tools
+    def test_the_worker_refuses_another_release(self):
+        files = release_files(NEW, b"")
+        for old, new in ((NEW, "9.9.9"), (commit_of(NEW), "f" * 40)):
+            with self.subTest(old):
+                version = files["VERSION"].replace(old, new)
+                target, result = self.overlay(files | {"VERSION": version}, ())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(list(target.iterdir()), [])
 
     @unittest.skipUnless(shutil.which("jq"), "jq not installed")
     def test_artifacts_verified_before_publishing(self):

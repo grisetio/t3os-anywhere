@@ -39,7 +39,12 @@ FIRSTBOOT_STEPS = (
     "codex",
     "t3code",
 )
-DESKTOP_DOCTOR_CHECKS = ("screen.display", "screen.spaces", "screen.desktop-mcp")
+DESKTOP_DOCTOR_CHECKS = (
+    "screen.display",
+    "screen.spaces",
+    "screen.vnc",
+    "screen.desktop-mcp",
+)
 EXPECTED_LISTENERS = {("udp", 41641), ("udp", 68), ("udp", 546), ("tcp", 41641)}
 EXTERNAL_PROBE_TIMEOUT_SEC = 5
 DOCTOR_TIMEOUT_SEC = 150
@@ -797,7 +802,9 @@ def check_desktop(
         item = checks.get(key, {"status": "missing", "detail": "no result"})
         if item["status"] != "ok":
             problems.append(f"{key}: {item['detail']}")
-    return decide(name, problems, "screens, spaces, and the desktop MCP server work")
+    return decide(
+        name, problems, "screens, spaces, VNC, and the desktop MCP server work"
+    )
 
 
 FACT_CHECKS: tuple[Callable[[Mapping[str, Any], Expectations], CheckResult], ...] = (

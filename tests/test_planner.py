@@ -28,6 +28,7 @@ from t3os_anywhere.installer import (
     InstallError,
     KeySource,
     Phase,
+    PlanDrift,
     Reporter,
     StateStore,
     TailscaleCredential,
@@ -51,6 +52,7 @@ from t3os_anywhere.planner import (
     script_asset,
     validate_probe,
 )
+from t3os_anywhere.profiles import file_patches
 from t3os_anywhere.ssh import Endpoint, HostKeyMismatch
 
 NOW = datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC)
@@ -113,6 +115,15 @@ def make_plan(options=None, facts=None, **changes):
         machine_probe(**changes),
         facts or site_facts(),
         NOW,
+    )
+
+
+def older_plan():
+    plan = make_plan()
+    digests = plan.artifacts.digests | {"t3os_tarball": "0" * 64}
+    return plan.replace(
+        artifacts=plan.artifacts.replace(upstream_tag="v0.0.1", digests=digests),
+        plan_digest="",
     )
 
 
@@ -290,6 +301,9 @@ class Planning(unittest.TestCase):
         )
         check = preflight(client, PlanOptions())
         self.assertTrue(check.plan.ready)
+        self.assertTrue(
+            any(upstream.T3OS_TARBALL_URL in remote for remote in client.commands())
+        )
         self.assertEqual(check.facts.scratch_mib, {"/var/tmp": 9000, "/run": 700})
         self.assertEqual(check.facts.best_scratch(), ("/var/tmp", 9000))
         self.assertEqual(check.facts.artifact_urls["cloudimg_squashfs"], squashfs.url)
@@ -335,8 +349,15 @@ class Handoff(unittest.TestCase):
         self.assertEqual(config["profile"]["t3os_user"], "t3os")
         self.assertEqual(config["installed_port"], 22)
         self.assertEqual(config["deb_digests"], {"a.deb": "0" * 64})
+        self.assertEqual(
+            config["patches"],
+            [patch.to_dict() for patch in file_patches("vps", "lts")],
+        )
         worker = script_asset("target_worker.sh").decode()
-        for name in ("storage", "profile", "build_id", "artifacts", "upload_dir"):
+        for name in (
+            *("storage", "profile", "build_id", "artifacts", "upload_dir"),
+            "patches",
+        ):
             with self.subTest(name):
                 self.assertIn(f".{name}", worker)
 
@@ -362,6 +383,14 @@ class Handoff(unittest.TestCase):
             key,
         )
         self.assertIn(b"Gateway=fe80::1", mixed["rfc5549.conf"][1])
+
+    def test_a_plan_for_other_artifacts_cannot_be_handed_over(self):
+        saved = older_plan()
+        with self.assertRaisesRegex(PlanDrift, r"t3os v0\.0\.1\).*make a new plan"):
+            build_worker_config(saved, {})
+        self.assertEqual(
+            plan_drift(saved, make_plan()), ["the pinned artifact t3os_tarball changed"]
+        )
 
     def test_a_blocked_plan_cannot_be_handed_over(self):
         plan = install_plan(storage=None, network=None, blockers=("x",))
@@ -507,6 +536,7 @@ class WorkerProtocol(unittest.TestCase):
         (self.root / "scripts/target_worker.sh").write_text(body)
         return self.shell(installer.LAUNCH_SCRIPT).decode().strip()
 
+    @unittest.skipUnless(shutil.which("setsid"), "setsid is not installed")
     def test_a_worker_survives_its_ssh_session_and_reports(self):
         gate = self.root / "gate"
         body = (
@@ -529,6 +559,7 @@ class WorkerProtocol(unittest.TestCase):
         self.assertEqual((done.exit_code, done.status["state"]), (0, "done"))
         self.assertEqual(self.poll(len(running.log) + 1).log, b"last\n")
 
+    @unittest.skipUnless(shutil.which("setsid"), "setsid is not installed")
     def test_a_restart_forgets_the_old_failure(self):
         self.assertEqual(self.launch("exit 3"), "started")
         failed = self.wait_for(lambda item: item.exit_code is not None)
@@ -691,6 +722,72 @@ class InstallFlow(unittest.TestCase):
         ordinary.start_kexec = refuse
         with self.assertRaises(installer.kexec.KexecError):
             ordinary.enter_rescue()
+
+    def test_a_plan_for_other_artifacts_stops_before_the_rescue_system(self):
+        original = FakeClient()
+        flow = self.installer(older_plan())
+        with (
+            mock.patch.object(flow, "prepare_boot_files") as prepare,
+            self.assertRaisesRegex(PlanDrift, "the plan pins other artifacts"),
+        ):
+            flow.start_kexec(original)
+        prepare.assert_not_called()
+        self.assertEqual(original.calls, [])
+
+    def test_a_cached_stale_worker_config_is_refused_and_running_worker_still_reattaches(
+        self,
+    ):
+        original = FakeClient()
+        flow = self.installer(older_plan())
+        (flow.state.directory / "worker-config.json").write_text(
+            json.dumps(
+                {
+                    "mode": "remote",
+                    "upstream_tag": "v0.0.1",
+                    "upstream_commit": "0" * 40,
+                    "artifacts": {},
+                }
+            )
+        )
+        with (
+            mock.patch.object(flow, "prepare_boot_files") as prepare,
+            self.assertRaisesRegex(PlanDrift, "the plan pins other artifacts"),
+        ):
+            flow.start_kexec(original)
+        prepare.assert_not_called()
+        drifted_rescue = make_plan()
+        drifted_rescue = drifted_rescue.replace(
+            artifacts=drifted_rescue.artifacts.replace(
+                digests={
+                    **drifted_rescue.artifacts.digests,
+                    "cloudimg_vmlinuz": "0" * 64,
+                },
+            ),
+            plan_digest="",
+        )
+        rescue_flow = self.installer(drifted_rescue)
+        with (
+            mock.patch.object(rescue_flow, "prepare_boot_files") as prepare,
+            self.assertRaisesRegex(PlanDrift, "the plan pins other artifacts"),
+        ):
+            rescue_flow.start_kexec(original)
+        prepare.assert_not_called()
+        cached_old_schema = self.installer()
+        (cached_old_schema.state.directory / "worker-config.json").write_text(
+            json.dumps(
+                {
+                    "mode": "remote",
+                    "upstream_tag": cached_old_schema.plan.artifacts.upstream_tag,
+                    "upstream_commit": cached_old_schema.plan.artifacts.upstream_commit,
+                    "artifacts": {},
+                }
+            )
+        )
+        with self.assertRaisesRegex(PlanDrift, "cached worker configuration"):
+            cached_old_schema.worker_config()
+        live = FakeClient(((r"worker\.pid", "present 1 - 1 2\n{}\n"),))
+        flow.start_worker(live)
+        self.assertEqual(len(live.calls), 1)
 
     def test_the_rescue_system_proves_itself_with_the_token(self):
         flow = self.installer()

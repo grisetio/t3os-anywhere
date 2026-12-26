@@ -1,5 +1,7 @@
 .direnv/
 .run/
 .work/
+result
+result-*
 __pycache__/
 *.pyc
