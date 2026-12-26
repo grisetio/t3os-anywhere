@@ -18,6 +18,9 @@ lint: format-check
   python3 scripts/check-docs.py
 
 test *args:
-  python3 tests/run.py {{args}}
+  PYTHONPATH=src python3 tests/run.py {{args}}
+
+vm-test *args:
+  PYTHONPATH=src python3 -m t3os_anywhere vm-test {{args}}
 
 check *args: lint (test args)
