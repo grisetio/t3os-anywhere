@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif" alt="Steel pin matrix springing into luminous pink t3" width="160">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere-light.gif">
+    <img src="https://raw.githubusercontent.com/grisetio/t3os-anywhere/assets/t3os-anywhere.gif" alt="Steel pin matrix springing into luminous pink t3" width="160">
+  </picture>
 </p>
 
 <p align="center">
