@@ -11,7 +11,12 @@ from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from bump_upstream import PINS_PATH, find_citations, sync_citations
+from bump_upstream import (
+    PINS_PATH,
+    expected_citation,
+    find_citations,
+    shields_badge_value,
+)
 from release import (
     CHANGELOG,
     VERSION_FILE,
@@ -43,6 +48,10 @@ FLAG_DEFAULT_RE = re.compile(
     r"`(--[a-z0-9][a-z0-9-]*)`(?:\s+`[^`]+`)?\s*\(default:\s*`([^`]+)`\)"
 )
 FLAG_TOKEN_RE = re.compile(r"--[a-z0-9][a-z0-9-]*")
+DYNAMIC_SHIELDS_RE = re.compile(
+    r"https?://img\.shields\.io/(?:github/(?:actions/)?workflow/status/|badge/dynamic/)[^\s\"')>]*",
+    re.IGNORECASE,
+)
 
 
 def iter_markdown_files(root: pathlib.Path) -> list[pathlib.Path]:
@@ -232,6 +241,17 @@ def check_links(root: pathlib.Path, doc: str, text: str) -> list[str]:
     return errors
 
 
+def check_badges(readme: str) -> list[str]:
+    errors: list[str] = []
+    for match in DYNAMIC_SHIELDS_RE.finditer(readme):
+        line = readme.count("\n", 0, match.start()) + 1
+        errors.append(
+            f"README.md:{line}: uses dynamic shields.io badge '{match.group(0)}'; "
+            "use GitHub native workflow badges or static shields.io badges instead"
+        )
+    return errors
+
+
 def check_pins(root: pathlib.Path, readme: str) -> list[str]:
     path = root / PINS_PATH
     if not path.is_file():
@@ -244,13 +264,19 @@ def check_pins(root: pathlib.Path, readme: str) -> list[str]:
     errors: list[str] = []
     if text != json.dumps(json.loads(text), indent=2) + "\n":
         errors.append(f"{PINS_PATH}: is not formatted the way 'just bump' writes it")
-    synced = find_citations(sync_citations(readme, pins))
-    for cited, expected in zip(find_citations(readme), synced, strict=True):
-        if cited.value != expected.value:
+    citations = find_citations(readme)
+    if not any(cited.kind == "badge" for cited in citations):
+        errors.append(
+            f"README.md: missing static t3os release badge for "
+            f"{shields_badge_value(pins.default)}"
+        )
+    for cited in citations:
+        expected = expected_citation(cited, pins)
+        if cited.value != expected:
             line = readme.count("\n", 0, cited.start) + 1
             errors.append(
                 f"README.md:{line}: cites the t3os {cited.kind} {cited.value}, but "
-                f"{PINS_PATH.name} has {expected.value}; run 'just bump {pins.default}'"
+                f"{PINS_PATH.name} has {expected}; run 'just bump {pins.default}'"
             )
     return errors
 
@@ -298,7 +324,9 @@ def check_root(root: pathlib.Path) -> list[str]:
                 if doc == "README.md"
                 else check_cli_commands(doc, text, spec)[0]
             )
-    errors.extend(check_pins(root, readme.read_text(encoding="utf-8")))
+    readme_text = readme.read_text(encoding="utf-8")
+    errors.extend(check_badges(readme_text))
+    errors.extend(check_pins(root, readme_text))
     errors.extend(check_changelog(root))
 
     return errors

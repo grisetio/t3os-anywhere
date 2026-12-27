@@ -11,11 +11,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/grisetio/t3os-anywhere/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/grisetio/t3os-anywhere/ci.yml?branch=main&style=flat-square&label=CI&labelColor=090909&color=238636" alt="CI status"></a>
-  <a href="https://github.com/grisetio/t3os-anywhere/actions/workflows/verify-upstream.yml"><img src="https://img.shields.io/github/actions/workflow/status/grisetio/t3os-anywhere/verify-upstream.yml?branch=main&style=flat-square&label=verify%20upstream&labelColor=090909&color=238636" alt="Verify upstream status"></a>
-  <a href="src/t3os_anywhere/assets/releases.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgrisetio%2Ft3os-anywhere%2Fmain%2Fsrc%2Ft3os_anywhere%2Fassets%2Freleases.json&query=%24.default&prefix=v&label=t3os&style=flat-square&labelColor=090909&color=c829a8" alt="Pinned t3os release"></a>
-  <a href="#platforms"><img src="https://img.shields.io/badge/systems-linux%20%C2%B7%20darwin-30363d?style=flat-square&labelColor=090909" alt="Supported systems: Linux and macOS"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=090909" alt="MIT license"></a>
+  <a href="https://github.com/grisetio/t3os-anywhere/actions/workflows/ci.yml"><img src="https://github.com/grisetio/t3os-anywhere/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/grisetio/t3os-anywhere/actions/workflows/verify-upstream.yml"><img src="https://github.com/grisetio/t3os-anywhere/actions/workflows/verify-upstream.yml/badge.svg?branch=main" alt="Verify upstream status"></a>
+  <a href="src/t3os_anywhere/assets/releases.json"><img src="https://img.shields.io/badge/t3os-v0.0.8-c829a8?style=flat&labelColor=090909" alt="Pinned t3os release"></a>
+  <a href="#platforms"><img src="https://img.shields.io/badge/systems-linux%20%C2%B7%20darwin-30363d?style=flat&labelColor=090909" alt="Supported systems: Linux and macOS"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d?style=flat&labelColor=090909" alt="MIT license"></a>
 </p>
 
 ---

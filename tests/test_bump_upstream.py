@@ -21,6 +21,7 @@ from t3os_anywhere import upstream
 from t3os_anywhere.profiles import AGENTS_PATH, FIRSTBOOT_PATH
 
 README = (
+    f'<a href="src/t3os_anywhere/assets/releases.json"><img src="https://img.shields.io/badge/t3os-v{OLD}-c829a8?style=flat&labelColor=090909" alt="Pinned t3os release"></a>\n'
     f"[t3os](https://github.com/pingdotgg/t3os) `v{OLD}`, commit `{commit_of(OLD)[:7]}`\n"
     f"badge/t3os-v{OLD}-762671 alt t3os release v{OLD}\n"
     "github:grisetio/t3os-anywhere/v0.1.0 installs t3os, unlike Ubuntu v1.2.3\n"
@@ -294,12 +295,48 @@ class Check(UpstreamCase):
 
 class Citations(unittest.TestCase):
     def test_only_t3os_releases_are_citations(self):
-        found = [item.value for item in bump_upstream.find_citations(README)]
-        self.assertEqual(found, [OLD, commit_of(OLD)[:7], OLD, OLD])
+        found = [
+            (item.kind, item.value) for item in bump_upstream.find_citations(README)
+        ]
+        self.assertEqual(
+            found,
+            [
+                ("badge", f"v{OLD}"),
+                ("tag", OLD),
+                ("commit", commit_of(OLD)[:7]),
+                ("tag", OLD),
+                ("tag", OLD),
+            ],
+        )
+
+    def test_static_release_badge_escapes_and_syncs_hyphens(self):
+        self.assertEqual(
+            bump_upstream.shields_badge_value("1.2.10-rc.1"), "v1.2.10--rc.1"
+        )
+        self.assertEqual(
+            bump_upstream.shields_badge_value("1.2.10-beta_1"), "v1.2.10--beta__1"
+        )
+        badge_line = '<img src="https://img.shields.io/badge/t3os-v1.2.9-c829a8?style=flat&labelColor=090909">\n'
+        prerelease_pins = upstream.Pins(
+            "1.2.10-rc.1", upstream.PINS.releases, upstream.PINS.ubuntu
+        )
+        updated = bump_upstream.sync_citations(badge_line, prerelease_pins)
+        self.assertEqual(
+            updated,
+            '<img src="https://img.shields.io/badge/t3os-v1.2.10--rc.1-c829a8?style=flat&labelColor=090909">\n',
+        )
+        restored = bump_upstream.sync_citations(updated, upstream.PINS)
+        self.assertEqual(
+            restored,
+            f'<img src="https://img.shields.io/badge/t3os-v{upstream.PINS.default}-c829a8?style=flat&labelColor=090909">\n',
+        )
 
     def test_the_readme_cites_the_default_release(self):
         text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertEqual(bump_upstream.sync_citations(text, upstream.PINS), text)
+        self.assertTrue(
+            any(item.kind == "badge" for item in bump_upstream.find_citations(text))
+        )
 
 
 if __name__ == "__main__":
