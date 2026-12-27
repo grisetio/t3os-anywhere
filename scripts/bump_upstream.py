@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -55,6 +56,10 @@ CITED_TAG = re.compile(
     re.ASCII,
 )
 CITED_COMMIT = re.compile(r"(?<=commit `)([0-9a-f]{7,40})(?=`)", re.ASCII)
+RELEASE_BADGE = re.compile(
+    r"https?://img\.shields\.io/badge/t3os-((?:[^/?#\"'\s-]|--)+)-([^/?#\"'\s-]+)(?:\?[^#\"'\s)>]*)?(?=$|[#\"'\s)>])",
+    re.ASCII | re.IGNORECASE,
+)
 OVERLAY_HARNESS = """set -Eeuo pipefail
 export LC_ALL=C
 fail() {{ echo "$*" >&2; exit 1; }}
@@ -327,23 +332,43 @@ def build_entry(release: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def shields_badge_value(version: str) -> str:
+    escaped = f"v{version}".replace("-", "--").replace("_", "__")
+    return urllib.parse.quote(escaped, safe="")
+
+
+def expected_citation(citation: Citation, pins: Pins) -> str:
+    if citation.kind == "badge":
+        return shields_badge_value(pins.default)
+    if citation.kind == "tag":
+        return pins.default
+    return pins.current.commit[: len(citation.value)]
+
+
 def find_citations(text: str) -> list[Citation]:
     found = []
+    badge_spans = []
+    for match in RELEASE_BADGE.finditer(text):
+        found.append(Citation(*match.span(1), "badge", match[1]))
+        badge_spans.append(match.span())
     for line in CITED_LINE.finditer(text):
         for match in CITED_TAG.finditer(text, line.start(), line.end()):
-            found.append(Citation(*match.span(1), "tag", match[1]))
+            start, end = match.span(1)
+            if any(b_start <= start and end <= b_end for b_start, b_end in badge_spans):
+                continue
+            found.append(Citation(start, end, "tag", match[1]))
         for match in CITED_COMMIT.finditer(text, line.start(), line.end()):
-            found.append(Citation(*match.span(1), "commit", match[1]))
+            start, end = match.span(1)
+            if any(b_start <= start and end <= b_end for b_start, b_end in badge_spans):
+                continue
+            found.append(Citation(start, end, "commit", match[1]))
+    found.sort(key=lambda item: item.start)
     return found
 
 
 def sync_citations(text: str, pins: Pins) -> str:
     for item in reversed(find_citations(text)):
-        value = (
-            pins.default
-            if item.kind == "tag"
-            else pins.current.commit[: len(item.value)]
-        )
+        value = expected_citation(item, pins)
         text = text[: item.start] + value + text[item.end :]
     return text
 

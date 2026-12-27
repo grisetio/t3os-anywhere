@@ -154,6 +154,26 @@ class RepositoryDocs(unittest.TestCase):
                 "Uses pingdotgg/t3os at commit `0000000`.",
                 f"commit 0000000, but releases.json has {PINS.current.commit[:7]}",
             ),
+            (
+                "README.md",
+                '<img src="https://img.shields.io/badge/t3os-v0.0.1-c829a8?style=flat">',
+                rf"README.md:\d+: cites the t3os badge v0\.0\.1, but releases\.json has v{re.escape(PINS.default)}",
+            ),
+            (
+                "README.md",
+                '<img src="https://img.shields.io/github/actions/workflow/status/grisetio/t3os-anywhere/ci.yml?branch=main">',
+                r"README.md:\d+: uses dynamic shields\.io badge",
+            ),
+            (
+                "README.md",
+                '<img src="https://img.shields.io/github/workflow/status/grisetio/t3os-anywhere/ci.yml">',
+                r"README.md:\d+: uses dynamic shields\.io badge",
+            ),
+            (
+                "README.md",
+                '<img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fexample.com&query=%24.default">',
+                r"README.md:\d+: uses dynamic shields\.io badge",
+            ),
         ):
             with self.subTest(text):
                 before = (self.root / name).read_text(encoding="utf-8")
@@ -168,8 +188,19 @@ class RepositoryDocs(unittest.TestCase):
         path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
         errors = check_docs.check_root(self.root)
         self.assertTrue(errors)
+        self.assertTrue(any("t3os badge" in error for error in errors), errors)
         for error in errors:
             self.assertRegex(error, f"run 'just bump {older}'")
+
+    def test_a_missing_release_badge_is_reported(self) -> None:
+        readme_path = self.root / "README.md"
+        text = readme_path.read_text(encoding="utf-8")
+        updated = bump_upstream.RELEASE_BADGE.sub("https://example.com/badge.svg", text)
+        self.assertNotEqual(updated, text)
+        readme_path.write_text(updated, encoding="utf-8")
+        self.assert_only_error(
+            rf"README\.md: missing static t3os release badge for v{re.escape(PINS.default)}"
+        )
 
     def test_unusable_pins_are_reported(self) -> None:
         path = self.root / bump_upstream.PINS_PATH
