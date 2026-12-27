@@ -1,5 +1,5 @@
 {
-  "default": "0.0.6",
+  "default": "0.0.8",
   "releases": {
     "0.0.4": {
       "tag": "v0.0.4",
@@ -46,6 +46,30 @@
         "VERSION": {
           "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.6/VERSION",
           "sha256": "e3635567115a1b6dd29674420eff28bc8b4812e18e698bff1bb2ea1390df0849"
+        }
+      }
+    },
+    "0.0.8": {
+      "tag": "v0.0.8",
+      "stage": "alpha",
+      "commit": "d40d76f0d684dceb67251a382da00bfffab57d78",
+      "published_at": "2026-12-27T01:32:20Z",
+      "assets": {
+        "t3os.tar.gz": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.8/t3os.tar.gz",
+          "sha256": "23b54e9360157f8713462e51f52bbd2d2f4029fc00197fd7b4194a470ff929e6"
+        },
+        "t3os-packages.squashfs": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.8/t3os-packages.squashfs",
+          "sha256": "384153af48aaba291afa90dce4307b6485d8a85faeb2de3f0dcdf425c0d7a366"
+        },
+        "t3os-packages.txt": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.8/t3os-packages.txt",
+          "sha256": "3f76c5f468e7febe5c786709cf7cf5a90d528f26c77e2e5e66284efbe3aa1963"
+        },
+        "VERSION": {
+          "url": "https://github.com/pingdotgg/t3os/releases/download/v0.0.8/VERSION",
+          "sha256": "cb2164f819a5b7ee84cda965afd500d5715455511a050a4b27bbd37cea8d893b"
         }
       }
     }
