@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-27
+
+### Changed
+
+- The default release is t3os `v0.0.8`.
+
 ## 0.1.0 - 2026-12-26
 
 ### Added
