@@ -50,7 +50,7 @@ nix run github:grisetio/t3os-anywhere -- plan root@host --json
 
 To pin a tagged release instead of `main`, append `@v0.1.0` for `uvx` (`git+https://github.com/grisetio/t3os-anywhere@v0.1.0`) or `/v0.1.0` for Nix (`github:grisetio/t3os-anywhere/v0.1.0`). Without flakes, build from a checkout with `nix-build default.nix`.
 
-`t3os-anywhere` installs pinned upstream [t3os](https://github.com/pingdotgg/t3os) (`v0.0.6`, commit `808d723`) onto a writable Ubuntu 26.04 machine over SSH without USB sticks, monitors, or interactive boot menus. Agents keep passwordless `sudo`, Bash, `apt-get`, and per-session X11/VNC screens (`t3os-space` and `desktop_mcp.py`) directly on the host.
+`t3os-anywhere` installs pinned upstream [t3os](https://github.com/pingdotgg/t3os) (`v0.0.8`, commit `d40d76f`) onto a writable Ubuntu 26.04 machine over SSH without USB sticks, monitors, or interactive boot menus. Agents keep passwordless `sudo`, Bash, `apt-get`, and per-session X11/VNC screens (`t3os-space` and `desktop_mcp.py`) directly on the host.
 
 This is an unofficial community project. It is not affiliated with or endorsed by Ping Labs, Canonical, or NixOS.
 
