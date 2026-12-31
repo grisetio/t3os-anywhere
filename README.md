@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/grisetio/t3os-anywhere/actions/workflows/ci.yml"><img src="https://github.com/grisetio/t3os-anywhere/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/grisetio/t3os-anywhere/actions/workflows/verify-upstream.yml"><img src="https://github.com/grisetio/t3os-anywhere/actions/workflows/verify-upstream.yml/badge.svg?branch=main" alt="Verify upstream status"></a>
-  <a href="src/t3os_anywhere/assets/releases.json"><img src="https://img.shields.io/badge/t3os-v0.0.8-c829a8?style=flat&labelColor=090909" alt="Pinned t3os release"></a>
+  <a href="src/t3os_anywhere/assets/releases.json"><img src="https://img.shields.io/badge/t3os-v0.0.9-c829a8?style=flat&labelColor=090909" alt="Pinned t3os release"></a>
   <a href="#platforms"><img src="https://img.shields.io/badge/systems-linux%20%C2%B7%20darwin-30363d?style=flat&labelColor=090909" alt="Supported systems: Linux and macOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d?style=flat&labelColor=090909" alt="MIT license"></a>
 </p>
@@ -50,7 +50,7 @@ nix run github:grisetio/t3os-anywhere -- plan root@host --json
 
 To pin a tagged release instead of `main`, append `@v0.1.0` for `uvx` (`git+https://github.com/grisetio/t3os-anywhere@v0.1.0`) or `/v0.1.0` for Nix (`github:grisetio/t3os-anywhere/v0.1.0`). Without flakes, build from a checkout with `nix-build default.nix`.
 
-`t3os-anywhere` installs pinned upstream [t3os](https://github.com/pingdotgg/t3os) (`v0.0.8`, commit `d40d76f`) onto a writable Ubuntu 26.04 machine over SSH without USB sticks, monitors, or interactive boot menus. Agents keep passwordless `sudo`, Bash, `apt-get`, and per-session X11/VNC screens (`t3os-space` and `desktop_mcp.py`) directly on the host.
+`t3os-anywhere` installs pinned upstream [t3os](https://github.com/pingdotgg/t3os) (`v0.0.9`, commit `2b17de3`) onto a writable Ubuntu 26.04 machine over SSH without USB sticks, monitors, or interactive boot menus. Agents keep passwordless `sudo`, Bash, `apt-get`, and per-session X11/VNC screens (`t3os-space` and `desktop_mcp.py`) directly on the host.
 
 This is an unofficial community project. It is not affiliated with or endorsed by Ping Labs, Canonical, or NixOS.
 
